@@ -44,6 +44,7 @@ type VariableType = 'static' | 'field' | 'custom_field';
 
 interface Step3Props {
   audience?: AudienceConfig;
+  previewBroadcastId?: string;
   template: MessageTemplate;
   variables: Record<string, VariableMapping>;
   onUpdate: (variables: Record<string, VariableMapping>) => void;
@@ -51,6 +52,7 @@ interface Step3Props {
   headerMedia: HeaderMedia;
   onHeaderMediaChange: (media: HeaderMedia) => void;
   onNext: () => void;
+  nextLabel?: string;
   onBack: () => void;
   onValidationChange?: (valid: boolean) => void;
 }
@@ -75,12 +77,14 @@ const SAMPLE_CONTACT: Contact = {
 
 export function Step3Personalize({
   audience = ALL_AUDIENCE,
+  previewBroadcastId,
   template,
   variables,
   onUpdate,
   headerMedia,
   onHeaderMediaChange,
   onNext,
+  nextLabel,
   onBack,
   onValidationChange,
 }: Step3Props) {
@@ -103,7 +107,10 @@ export function Step3Personalize({
       const supabase = createClient();
       const [fieldsRes, contactRes] = await Promise.all([
         supabase.from('custom_fields').select('*').order('field_name'),
-        resolved
+        previewBroadcastId ? supabase.from('broadcast_recipients').select('contact:contacts(id,name,phone)')
+          .eq('broadcast_id',previewBroadcastId).not('contact_id','is',null).order('id').limit(1)
+          .returns<{contact:Pick<Contact,'id'|'name'|'phone'> | null}[]>()
+          .then(({data}) => (data ?? []).flatMap(row => row.contact ? [row.contact] : [])) : resolved
           ? fetchAudiencePage(supabase, resolved, 0)
           : Promise.resolve([]),
       ]);
@@ -151,7 +158,7 @@ export function Step3Personalize({
     return () => {
       cancelled = true;
     };
-  }, [resolved]);
+  }, [resolved, previewBroadcastId]);
 
   const placeholders = useMemo(
     () => [
@@ -571,7 +578,7 @@ export function Step3Personalize({
             disabled={unmappedKeys.length > 0 || mediaError !== null}
             className="h-10 px-5"
           >
-            {t('next')}
+            {nextLabel ?? t('next')}
             <ArrowRight className="size-4" />
           </Button>
         </div>

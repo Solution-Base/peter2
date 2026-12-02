@@ -7,6 +7,9 @@ vi.mock('next/server', async (importOriginal) => ({
   after,
 }));
 
+const processWaitingTemplates = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/broadcasts/process-template-review', () => ({ processWaitingTemplates }));
+
 const planBroadcastStart = vi.hoisted(() => vi.fn());
 const deliverBroadcast = vi.hoisted(() => vi.fn());
 const finalizeBroadcastStatus = vi.hoisted(() => vi.fn());
@@ -107,7 +110,7 @@ describe('GET /api/broadcasts/cron', () => {
     const scanTime = filters.find(([op, col]) => op === 'lte' && col === 'scheduled_at')![2];
     expect(planBroadcastStart).toHaveBeenCalledWith(admin, 'acc-1', 'b-1', ['scheduled'], scanTime);
     expect(planBroadcastStart).toHaveBeenCalledWith(admin, 'acc-2', 'b-2', ['scheduled'], scanTime);
-    expect(after).toHaveBeenCalledTimes(2);
+    expect(after).toHaveBeenCalledTimes(3);
     // Only scheduled broadcasts whose time has come.
     expect(filters).toContainEqual(['eq', 'status', 'scheduled']);
     expect(filters).toContainEqual(['lte', 'scheduled_at', expect.any(String)]);
@@ -201,7 +204,9 @@ describe('GET /api/broadcasts/cron', () => {
     await GET(request('shh'));
 
     expect(finalizeBroadcastStatus).toHaveBeenCalledWith(admin, 'b-1', 0);
-    expect(after).not.toHaveBeenCalled();
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(processWaitingTemplates).toHaveBeenCalledWith(admin);
   });
 
   it('500s when the due list cannot be read', async () => {

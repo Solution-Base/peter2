@@ -250,3 +250,15 @@ describe('handleTemplateWebhookChange — unknown field', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('template category webhooks', () => {
+  it('distinguishes advance notice from an effective category change', async () => {
+    expect(isTemplateWebhookField('template_category_update')).toBe(true);
+    const {stub,calls} = makeSupabaseStub();
+    for (const value of [
+      {message_template_id:'42',new_category:'UTILITY',correct_category:'MARKETING'},
+      {message_template_id:'42',previous_category:'UTILITY',new_category:'MARKETING'},
+    ]) await handleTemplateWebhookChange({field:'template_category_update',value},stub);
+    expect(calls.map(c => c.update)).toEqual([{category:'Utility'},{category:'Marketing'}]);
+  });
+});

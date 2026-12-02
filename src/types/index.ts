@@ -446,11 +446,19 @@ export interface Deal {
 }
 
 export type BroadcastStatus =
-  'draft' | 'scheduled' | 'sending' | 'sent' | 'failed';
+  'draft' | 'awaiting_template' | 'scheduled' | 'sending' | 'sent' | 'failed';
 export type RecipientStatus =
   'pending' | 'sent' | 'delivered' | 'read' | 'replied' | 'failed';
 
+export type TemplateReview = 'ready' | 'pending' | 'blocked' | 'category_changed';
+
 export interface Broadcast {
+  template_id?: string | null;
+  template_category?: MessageTemplate['category'] | null;
+  template_review?: TemplateReview | null;
+  reviewed_category?: MessageTemplate['category'] | null;
+  template_review_error?: string | null;
+  template_checked_at?: string | null;
   link_click_count?: number | null;
   started_at?: string | null;
   completed_at?: string | null;

@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { TemplateEditor } from '@/components/settings/template-editor';
+import { useAuth } from '@/hooks/use-auth';
 import { MessageTemplate } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Loader2, FileText, ArrowRight } from 'lucide-react';
@@ -29,6 +31,10 @@ export function Step1ChooseTemplate({
   onBack,
 }: Step1Props) {
   const t = useTranslations('Broadcasts.wizard');
+  const review = useTranslations('Broadcasts.templateReview');
+  const { user, canEditSettings } = useAuth();
+  const [editor, setEditor] = useState<'create' | 'edit' | null>(null);
+  const draft = selectedTemplate?.status === 'DRAFT' ? selectedTemplate : null;
   const [templates, setTemplates] = useState<MessageTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -83,18 +89,55 @@ export function Step1ChooseTemplate({
           {t('chooseTemplate.title')}
         </h2>
         <p className="text-muted-foreground mt-1 text-sm">
-          {t('chooseTemplate.subtitle')}
+          {canEditSettings
+            ? review('chooseHint')
+            : t('chooseTemplate.subtitle')}
         </p>
       </div>
 
-      {templates.length === 0 ? (
+      {canEditSettings && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => setEditor('create')}>
+            {review('create')}
+          </Button>
+          {draft && (
+            <>
+              <span>{draft.name}</span>
+              <Button variant="outline" onClick={() => setEditor('edit')}>
+                {review('edit')}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {editor && (
+        <TemplateEditor
+          draft
+          template={editor === 'edit' && draft ? draft : undefined}
+          description={review('draftHint')}
+          saveLabel={review('useDraft')}
+          onClose={() => setEditor(null)}
+          onSave={async (payload) => {
+            onSelect({
+              ...payload,
+              id: crypto.randomUUID(),
+              user_id: user!.id,
+              status: 'DRAFT',
+              created_at: new Date().toISOString(),
+            });
+          }}
+        />
+      )}
+      {templates.length === 0 && !draft ? (
         <div className="border-border bg-card/50 flex h-48 flex-col items-center justify-center rounded-xl border">
           <FileText className="text-muted-foreground mb-2 h-8 w-8" />
           <p className="text-muted-foreground text-sm">
             {t('chooseTemplate.noTemplates')}
           </p>
           <p className="text-muted-foreground mt-1 text-xs">
-            {t('chooseTemplate.createFirst')}
+            {canEditSettings
+              ? review('draftHint')
+              : t('chooseTemplate.createFirst')}
           </p>
         </div>
       ) : (

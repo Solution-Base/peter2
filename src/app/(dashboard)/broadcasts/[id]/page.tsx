@@ -53,6 +53,7 @@ import { getBroadcastStatus, getRecipientStatus } from '@/lib/broadcast-status';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { TagChips } from '@/components/broadcasts/tag-chips';
 import { BroadcastRecipientList } from '@/components/broadcasts/recipient-list';
+import { TemplateReviewBanner } from '@/components/broadcasts/template-review-banner';
 import { UnsentBanner } from '@/components/broadcasts/unsent-banner';
 import { fetchBroadcastRecipients } from '@/lib/broadcasts/recipients';
 import { SendConfirmationDialog } from '@/components/broadcasts/send-confirmation-dialog';
@@ -807,6 +808,8 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
       </div>
+
+      <TemplateReviewBanner broadcast={broadcast} onChange={refresh} />
 
       {/* A draft only has something to start once it holds recipients (a
           cancelled schedule); the old "Save as Draft" ones hold none. */}

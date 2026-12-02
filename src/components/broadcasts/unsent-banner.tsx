@@ -50,9 +50,16 @@ export function UnsentBanner({
   async function start() {
     setBusy('start');
     try {
-      const res = await fetch(`/api/broadcasts/${broadcast.id}/start`, {
-        method: 'POST',
-      });
+      const res =
+        broadcast.template_category || broadcast.template_review
+          ? await fetch(`/api/broadcasts/${broadcast.id}/template`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ action: 'activate' }),
+            })
+          : await fetch(`/api/broadcasts/${broadcast.id}/start`, {
+              method: 'POST',
+            });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast.error(
@@ -82,6 +89,32 @@ export function UnsentBanner({
     success: string
   ) {
     setBusy(action);
+    if (
+      action === 'schedule' &&
+      (broadcast.template_category || broadcast.template_review) &&
+      isDraft
+    ) {
+      try {
+        const res = await fetch(`/api/broadcasts/${broadcast.id}/template`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'activate',
+            scheduledAt: values.scheduled_at,
+          }),
+        });
+        if (!res.ok) throw new Error((await res.json()).error);
+        toast.success(success);
+      } catch (error) {
+        toast.error(
+          error instanceof Error ? error.message : t('toastNoLongerScheduled')
+        );
+      }
+      setBusy(null);
+      setScheduling(false);
+      await onChange();
+      return;
+    }
     const { data, error } = await createClient()
       .from('broadcasts')
       .update(values)

@@ -23,6 +23,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, after } from 'next/server';
 
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { processWaitingTemplates } from '@/lib/broadcasts/process-template-review';
 import { maxLateMs } from '@/lib/broadcasts/max-late';
 import {
   planBroadcastStart,
@@ -111,11 +112,12 @@ export async function GET(request: Request) {
       // A 409 means a "Start now" click, a cancel, a later time or another
       // run got there first. Anything else was already closed out as failed
       // by the planner.
-      if (!(err instanceof BroadcastError && err.code === 'conflict')) {
+      if (!(err instanceof BroadcastError && ['conflict', 'template_review'].includes(err.code))) {
         console.error(`[broadcasts-cron] could not start ${row.id}:`, err);
       }
     }
   }
 
+  after(() => processWaitingTemplates(admin));
   return NextResponse.json({ started, skipped: late?.length ?? 0 });
 }

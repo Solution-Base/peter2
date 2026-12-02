@@ -1,3 +1,4 @@
+import { processWaitingTemplates } from '@/lib/broadcasts/process-template-review';
 import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
 import { internationalPhone } from '@/lib/whatsapp/international-phone';
 import { NextResponse, after } from 'next/server';
@@ -430,6 +431,7 @@ function toContentType(type: string): string {
 
 async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
   if (!body.entry) return;
+  const changedTemplates = new Set<string>();
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
@@ -449,6 +451,10 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           { field: change.field, value: change.value as unknown },
           supabaseAdmin()
         );
+        if (['message_template_status_update', 'template_category_update'].includes(change.field)) {
+          const metaId = (change.value as { message_template_id?: string | number }).message_template_id;
+          if (metaId) changedTemplates.add(String(metaId));
+        }
         continue;
       }
 
@@ -500,6 +506,17 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           decryptedAccessToken
         );
       }
+    }
+  }
+  for (const metaId of changedTemplates) {
+    const db = supabaseAdmin();
+    const { data, error } = await db
+      .from('message_templates')
+      .select('id')
+      .eq('meta_template_id', metaId);
+    if (error) throw new Error(error.message);
+    for (const template of data ?? []) {
+      await processWaitingTemplates(db, template.id);
     }
   }
 }

@@ -67,7 +67,7 @@ function RateCell({
   );
 }
 
-function StatusBadge({ status }: { status: Broadcast['status'] }) {
+function StatusBadge({ status, review }: { status: Broadcast['status']; review: Broadcast['template_review'] }) {
   const t = useTranslations('Broadcasts.status');
   const { classes, label, pulse } = getBroadcastStatus(status);
   return (
@@ -80,7 +80,7 @@ function StatusBadge({ status }: { status: Broadcast['status'] }) {
           <span className="relative size-1.5 rounded-full bg-yellow-400" />
         </span>
       )}
-      {t(label)}
+      {t(review === 'blocked' || review === 'category_changed' ? review : label)}
     </span>
   );
 }
@@ -385,7 +385,7 @@ export default function BroadcastsPage() {
                         <h2 className="min-w-0 flex-1 font-semibold wrap-anywhere">
                           {broadcast.name}
                         </h2>
-                        <StatusBadge status={broadcast.status} />
+                        <StatusBadge status={broadcast.status} review={broadcast.template_review} />
                         {opening ? (
                           <Loader2
                             className="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin"
@@ -532,7 +532,7 @@ export default function BroadcastsPage() {
                         />
                       </TableCell>
                       <TableCell className="text-right sm:text-left">
-                        <StatusBadge status={broadcast.status} />
+                        <StatusBadge status={broadcast.status} review={broadcast.template_review} />
                         <BroadcastSchedule broadcast={broadcast} />
                       </TableCell>
                       <TableCell className="text-muted-foreground hidden sm:table-cell">

@@ -3,7 +3,6 @@ import type { CsvAudienceContact } from '@/lib/broadcasts/audience';
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { toast } from 'sonner';
 import { MessageTemplate } from '@/types';
@@ -36,7 +35,7 @@ const steps = [
 export default function NewBroadcastPage() {
   const router = useRouter();
   const t = useTranslations('Broadcasts.new');
-  const { accountId, canSendMessages, profileLoading } = useAuth();
+  const { canSendMessages, profileLoading } = useAuth();
   const { createAndSendBroadcast, isProcessing, progress, stage, counts } =
     useBroadcastSending();
 
@@ -111,7 +110,7 @@ export default function NewBroadcastPage() {
   const [savedId, setSavedId] = useState<string | null>(null);
 
   /** Sends now, or saves the broadcast to go out at `scheduledAt` (ISO). */
-  async function handleSend(scheduledAt?: string) {
+  async function handleSend(scheduledAt?: string, saveOnly = false) {
     if (!template || submitted.current) return;
     submitted.current = true;
 
@@ -130,9 +129,11 @@ export default function NewBroadcastPage() {
         headerMediaUrl: headerMedia.url,
         headerMediaId: headerMedia.mediaId,
         scheduledAt,
+        saveOnly,
       });
       await release();
-      if (scheduledAt) {
+      if (saveOnly) toast.success(t('toastDraftSaved'));
+      else if (scheduledAt) {
         toast.success(
           t('toastScheduled', { time: formatScheduledAt(scheduledAt) })
         );
@@ -153,61 +154,12 @@ export default function NewBroadcastPage() {
     }
   }
 
-  /**
-   * Writes a draft broadcast row — no recipients, no sending. The user
-   * can revisit it via the list page to finish the flow later. We
-   * don't persist the in-progress audience/variable config here
-   * because the current schema doesn't carry it past `audience_filter`
-   * and `template_variables`; those are enough for the user to
-   * recognize the draft but not to exactly round-trip into the wizard.
-   * A full resume-draft UX is a future polish.
-   */
   async function handleSaveDraft() {
     if (!template || !name.trim()) {
       toast.error(t('toastGiveName'));
       return;
     }
-    const supabase = createClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const user = session?.user;
-    if (!user) {
-      toast.error(t('toastNotSignedIn'));
-      return;
-    }
-    if (!accountId) {
-      toast.error(t('toastNotLinked'));
-      return;
-    }
-
-    const { error } = await supabase.from('broadcasts').insert({
-      user_id: user.id,
-      account_id: accountId,
-      name: name.trim(),
-      template_name: template.name,
-      template_language: template.language ?? 'en_US',
-      template_variables: variables,
-      audience_filter: {
-        type: audience.type,
-        tagIds: audience.tagIds,
-      },
-      status: 'draft',
-      total_recipients: 0,
-      sent_count: 0,
-      delivered_count: 0,
-      read_count: 0,
-      replied_count: 0,
-      failed_count: 0,
-    });
-
-    if (error) {
-      toast.error(t('toastFailedDraft', { error: error.message }));
-      return;
-    }
-    toast.success(t('toastDraftSaved'));
-    await release();
-    router.push('/broadcasts');
+    await handleSend(undefined, true);
   }
 
   async function openSaved() {

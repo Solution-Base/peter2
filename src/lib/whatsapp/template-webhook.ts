@@ -1,39 +1,18 @@
 /**
- * Handlers for Meta's template-lifecycle webhook events.
- *
- * Meta delivers three template-related webhook fields, each with a
- * different `value` shape:
- *
- *   - message_template_status_update      — APPROVED / REJECTED / PAUSED / etc.
- *   - message_template_quality_update     — GREEN / YELLOW / RED quality score
- *   - message_template_components_update  — Meta auto-modified the template
- *
- * The route handler at /api/whatsapp/webhook receives every change and
- * delegates here when `change.field` starts with `message_template_`.
- *
- * ─── Setup requirement (out-of-band) ──────────────────────────────
- * These fields are NOT subscribed to by default. In Meta App Dashboard
- * → WhatsApp → Configuration → Webhooks, you must explicitly toggle
- * each of the three fields above. There is no API to do this for
- * Cloud API apps — it's a one-time manual step per app. Until that's
- * done, status updates only land via the manual "Sync from Meta"
- * button (the legacy fallback, intentionally preserved).
- *
- * ─── Multi-tenant note ────────────────────────────────────────────
- * `meta_template_id` is globally unique per WABA — the lookup doesn't
- * filter by user_id. If two wacrm tenants somehow ended up with the
- * same id (impossible in practice, but a theoretical race during
- * cross-tenant moves), the handler updates both rows and logs a
- * warning so operators can investigate.
+ * Meta sends template lifecycle events separately from messages. Subscribe to
+ * message_template_status_update and template_category_update for prompt review
+ * decisions; quality and component changes also update the template catalog.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { templateCategory } from './template-submission'
 import { normalizeStatus } from './template-status-normalize'
 
 const TEMPLATE_WEBHOOK_FIELDS = new Set([
   'message_template_status_update',
   'message_template_quality_update',
   'message_template_components_update',
+  'template_category_update',
 ])
 
 export function isTemplateWebhookField(field: string): boolean {
@@ -87,6 +66,17 @@ export async function handleTemplateWebhookChange(
         supabase,
       )
       return
+    case 'template_category_update': {
+      const value = change.value as { message_template_id?: string | number; new_category?: string; previous_category?: string; correct_category?: string }
+      // An advance notice has correct_category. new_category is still the effective category.
+      const category = templateCategory(value.new_category)
+      if (value.message_template_id && category) {
+        const { error } = await supabase.from('message_templates').update({ category })
+          .eq('meta_template_id', String(value.message_template_id))
+        if (error) throw new Error(error.message)
+      }
+      return
+    }
     case 'message_template_quality_update':
       await handleQualityUpdate(
         change.value as TemplateQualityUpdateValue,
@@ -195,16 +185,7 @@ async function handleQualityUpdate(
   }
 }
 
-/**
- * Meta auto-modified the template (typically a category reclassification
- * — e.g. Marketing → Utility after content review).
- *
- * For v1 we just log and let the user pull updated components via the
- * existing "Sync from Meta" button — persisting Meta's modified
- * components without showing the user would silently change what they
- * thought they submitted. A future PR could mark the row with a
- * "Meta modified this template" banner.
- */
+/** Component changes are available through the catalog sync. */
 function handleComponentsUpdate(value: TemplateComponentsUpdateValue): void {
   console.info(
     '[template-webhook] components updated by Meta for template',

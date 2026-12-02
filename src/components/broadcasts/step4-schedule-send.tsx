@@ -90,6 +90,7 @@ export function Step4ScheduleSend({
   counts,
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
+  const review = useTranslations('Broadcasts.templateReview');
   const [showConfirm, setShowConfirm] = useState(false);
   const [showSchedule, setShowSchedule] = useState(false);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
@@ -207,6 +208,7 @@ export function Step4ScheduleSend({
 
   return (
     <div className="flex flex-1 flex-col gap-6">
+      {template.status === 'DRAFT' && <p className="rounded-lg border p-3 text-sm">{review('draftHint')}</p>}
       <div>
         <h2 className="text-foreground text-xl font-semibold tracking-tight">
           {t('scheduleSend.title')}
@@ -466,17 +468,17 @@ export function Step4ScheduleSend({
               }
             >
               <Send className="h-4 w-4" />
-              {t('scheduleSend.sendNow')}
+              {template.status === 'DRAFT' ? review('startOnApproval') : t('scheduleSend.sendNow')}
             </DialogTrigger>
             <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl [&>[data-slot=dialog-close]]:size-10">
               <DialogHeader className="border-border shrink-0 border-b px-5 py-5 pr-14">
                 <DialogTitle className="text-popover-foreground">
                   {pendingSchedule
                     ? t('scheduleSend.scheduleTitle')
-                    : t('scheduleSend.confirmTitle')}
+                    : template.status === 'DRAFT' ? review('startOnApproval') : t('scheduleSend.confirmTitle')}
                 </DialogTitle>
                 <DialogDescription className="text-muted-foreground">
-                  {t('scheduleSend.confirmDesc')}
+                  {template.status === 'DRAFT' ? review('draftHint') : t('scheduleSend.confirmDesc')}
                 </DialogDescription>
               </DialogHeader>
 
@@ -562,7 +564,7 @@ export function Step4ScheduleSend({
                   ) : (
                     <Send className="size-4" />
                   )}
-                  {pendingSchedule
+                  {template.status === 'DRAFT' ? review(pendingSchedule ? 'submitSchedule' : 'submitSend') : pendingSchedule
                     ? t('scheduleSend.scheduleConfirm', { count: reach })
                     : t('scheduleSend.sendTo', { count: reach })}
                 </Button>

@@ -21,6 +21,7 @@ import { fetchDefaultCountryCode } from '@/lib/whatsapp/phone-format';
 import { chunkIds, chunkRows, fetchAllRows } from '@/lib/supabase/batching';
 import { isHeaderMediaKind } from '@/lib/media-specs';
 import { uploadHeaderMedia } from '@/lib/broadcasts/upload-header-media';
+import { saveBroadcastTemplateDraft } from '@/lib/broadcasts/template-draft';
 import { finishBroadcast } from '@/lib/broadcasts/finish-broadcast';
 import { resolveAudience as resolveWizardAudience } from '@/lib/broadcasts/audience';
 import type {
@@ -57,6 +58,7 @@ interface BroadcastPayload {
    * now" on the broadcast page) sends it later.
    */
   scheduledAt?: string;
+  saveOnly?: boolean;
 }
 
 export type SendingStage =
@@ -273,7 +275,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       if (isHeaderMediaKind(mediaKind)) {
         headerMediaId = payload.headerMediaId?.trim() || undefined;
         headerMediaUrl = payload.headerMediaUrl?.trim() || undefined;
-        if (headerMediaUrl && !headerMediaId && !payload.scheduledAt) {
+        if (headerMediaUrl && !headerMediaId && !payload.scheduledAt && !payload.saveOnly && payload.template.status !== 'DRAFT') {
           setStage('uploading');
           headerMediaId = await uploadHeaderMedia(
             headerMediaUrl,
@@ -312,12 +314,20 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       // or written here, or a manual value races the trigger.
       setProgress(10);
       setStage('creating');
+      if (payload.template.status === 'DRAFT') {
+        await saveBroadcastTemplateDraft(supabase, accountId, user.id, payload.template.id, {
+          ...payload.template, language: payload.template.language ?? 'en_US',
+        });
+      }
       const { data: broadcast, error: broadcastError } = await supabase
         .from('broadcasts')
         .insert({
           user_id: user.id,
           account_id: accountId,
           name: payload.name,
+          template_id: payload.template.id,
+          template_category: payload.template.category,
+          template_review: 'pending',
           template_name: payload.template.name,
           template_language: payload.template.language ?? 'en_US',
           template_variables: payload.variables,
@@ -415,21 +425,12 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       }
 
       // ── Step 4: Finish saving, then schedule it or start it ────────
-      // Every row above is already 'pending' with its template_params
-      // resolved. Setting the total (and the schedule) is what makes the
-      // broadcast startable, and only by this tab. A scheduled one stops
-      // there: the cron or "Start now" sends it later. Otherwise
-      // /api/broadcasts/{id}/start claims the draft and delivers it in
-      // `after()`, so the send no longer depends on this tab staying open;
-      // the detail page polls for live progress.
+      // Activate only after the frozen recipient list and its personalization are complete.
       setProgress(40);
       if (!payload.scheduledAt) setStage('starting');
-      await finishBroadcast(
-        supabase,
-        broadcast.id,
-        contacts.length,
-        payload.scheduledAt
-      );
+      await finishBroadcast(supabase, broadcast.id, contacts.length, {
+        scheduledAt: payload.scheduledAt, saveOnly: payload.saveOnly,
+      });
 
       setProgress(100);
       return broadcast.id;

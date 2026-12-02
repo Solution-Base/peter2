@@ -16,10 +16,12 @@ import {
 
 export function BroadcastCostEstimate({
   resolved,
+  broadcastId,
   count,
   category,
 }: {
-  resolved: NonNullable<ResolvedAudience>;
+  resolved?: NonNullable<ResolvedAudience>;
+  broadcastId?: string;
   count: number;
   category: PriceCategory;
 }) {
@@ -28,6 +30,7 @@ export function BroadcastCostEstimate({
   const { defaultCurrency } = useAuth();
   const [result, setResult] = useState<{
     resolved: typeof resolved;
+    broadcastId?: string;
     currency: string;
     category: PriceCategory;
     count: number;
@@ -39,12 +42,22 @@ export function BroadcastCostEstimate({
       const db = createClient();
       let maximum = 0;
       for (let offset = 0; offset < count;) {
-        const rows = await fetchAudiencePage(
-          db,
-          resolved,
-          offset,
-          Math.min(1000, count - offset)
-        );
+        const size = Math.min(1000, count - offset);
+        let rows: { phone: string }[];
+        if (broadcastId) {
+          const { data, error } = await db
+            .from('broadcast_recipients')
+            .select('contact:contacts(phone)')
+            .eq('broadcast_id', broadcastId)
+            .order('id')
+            .range(offset, offset + size - 1);
+          if (error) throw new Error(error.message);
+          rows = (
+            data as unknown as { contact: { phone: string } | null }[]
+          ).map((r) => ({ phone: r.contact?.phone ?? '' }));
+        } else if (resolved) {
+          rows = await fetchAudiencePage(db, resolved, offset, size);
+        } else throw new Error('No audience selected.');
         if (cancelled) return;
         if (!rows.length)
           throw new Error('Audience changed during estimation.');
@@ -62,6 +75,7 @@ export function BroadcastCostEstimate({
         if (!cancelled)
           setResult({
             resolved,
+            broadcastId,
             currency: defaultCurrency,
             category,
             count,
@@ -72,6 +86,7 @@ export function BroadcastCostEstimate({
         if (!cancelled)
           setResult({
             resolved,
+            broadcastId,
             currency: defaultCurrency,
             category,
             count,
@@ -81,9 +96,11 @@ export function BroadcastCostEstimate({
     return () => {
       cancelled = true;
     };
-  }, [resolved, count, category, defaultCurrency]);
+  }, [resolved, broadcastId, count, category, defaultCurrency]);
   const current =
-    result?.resolved === resolved &&
+    result &&
+    result.resolved === resolved &&
+    result.broadcastId === broadcastId &&
     result.currency === defaultCurrency &&
     result.category === category &&
     result.count === count

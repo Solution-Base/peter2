@@ -722,6 +722,27 @@
     }
   },
   "Broadcasts": {
+    "templateReview": {
+      "create": "Create template",
+      "edit": "Edit template",
+      "draftHint": "Finish the wizard to submit this template to Meta when you start or schedule the broadcast. Delivery waits for approval.",
+      "useDraft": "Use in broadcast",
+      "editHint": "Edit a copy for this broadcast. Review its personalization before sending the new version for approval.",
+      "personalize": "Review personalization",
+      "resubmit": "Submit for approval",
+      "blocked": "Template needs attention",
+      "changedCategory": "Meta changed the template category from {from} to {to}. Review the updated cost before continuing.",
+      "waiting": "Waiting for template approval",
+      "scheduled": "Scheduled for {time}",
+      "confirm": "Use {category} for this broadcast",
+      "cancel": "Cancel automatic sending",
+      "error": "Could not update the broadcast.",
+      "changed": "The broadcast changed. Refresh and try again.",
+      "startOnApproval": "Start after approval",
+      "submitSchedule": "Submit and schedule",
+      "submitSend": "Submit and send after approval",
+      "chooseHint": "Choose an approved template or create one for this broadcast."
+    },
     "page": {
       "title": "Broadcasts",
       "subtitle": "Send bulk messages to your contacts using approved templates.",
@@ -742,6 +763,9 @@
       "searchPlaceholder": "Search by broadcast, template, or contact tag…"
     },
     "status": {
+      "awaiting_template": "Waiting for template",
+      "blocked": "Template needs attention",
+      "category_changed": "Review category",
       "draft": "Draft",
       "scheduled": "Scheduled",
       "sending": "Sending",

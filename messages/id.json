@@ -722,6 +722,27 @@
     }
   },
   "Broadcasts": {
+    "templateReview": {
+      "create": "Buat templat",
+      "edit": "Edit templat",
+      "draftHint": "Selesaikan panduan ini. Templat akan dikirim ke Meta saat Anda memulai atau menjadwalkan siaran. Pengiriman menunggu persetujuan.",
+      "useDraft": "Gunakan dalam siaran",
+      "editHint": "Edit salinan untuk siaran ini. Periksa personalisasinya sebelum mengajukan versi baru.",
+      "personalize": "Periksa personalisasi",
+      "resubmit": "Ajukan untuk persetujuan",
+      "blocked": "Templat perlu diperiksa",
+      "changedCategory": "Meta mengubah kategori templat dari {from} menjadi {to}. Periksa estimasi biaya sebelum melanjutkan.",
+      "waiting": "Menunggu persetujuan templat",
+      "scheduled": "Dijadwalkan pada {time}",
+      "confirm": "Gunakan {category} untuk siaran ini",
+      "cancel": "Batalkan pengiriman otomatis",
+      "error": "Siaran tidak dapat diperbarui.",
+      "changed": "Siaran berubah. Muat ulang dan coba lagi.",
+      "startOnApproval": "Mulai setelah disetujui",
+      "submitSchedule": "Ajukan dan jadwalkan",
+      "submitSend": "Ajukan dan kirim setelah disetujui",
+      "chooseHint": "Pilih templat yang telah disetujui atau buat templat untuk siaran ini."
+    },
     "page": {
       "title": "Blast",
       "subtitle": "Kirim pesan massal ke kontak Anda menggunakan template yang disetujui.",
@@ -742,6 +763,9 @@
       "searchPlaceholder": "Cari broadcast, template, atau tag kontak…"
     },
     "status": {
+      "awaiting_template": "Menunggu templat",
+      "blocked": "Templat perlu diperiksa",
+      "category_changed": "Periksa kategori",
       "draft": "Draf",
       "scheduled": "Terjadwal",
       "sending": "Mengirim",

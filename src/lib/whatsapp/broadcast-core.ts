@@ -18,6 +18,12 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { maxLateMs } from '@/lib/broadcasts/max-late';
+import {
+  reviewColumns,
+  verifyBroadcastTemplate,
+  type ReviewedBroadcast,
+} from '@/lib/broadcasts/template-review';
 import { sendTemplateMessage, getPhoneNumberThroughput } from '@/lib/whatsapp/meta-api';
 import { fetchAllRows } from '@/lib/supabase/batching';
 import { isMetaMediaIdExpired } from '@/lib/whatsapp/media-expiry';
@@ -109,6 +115,7 @@ interface PlannedRecipient {
 }
 
 export interface BroadcastPlan {
+  reviewedTemplateId?: string;
   broadcastId: string;
   templateName: string;
   templateLanguage: string;
@@ -273,7 +280,8 @@ async function loadSendContext(
   db: SupabaseClient,
   accountId: string,
   templateName: string,
-  templateLanguage: string
+  templateLanguage: string,
+  templateId?: string | null
 ): Promise<{
   phoneNumberId: string;
   accessToken: string;
@@ -293,13 +301,17 @@ async function loadSendContext(
     );
   }
 
-  const { data: rawTemplateRow } = await db
+  let templateQuery = db
     .from('message_templates')
     .select('*')
     .eq('account_id', accountId)
     .eq('name', templateName)
-    .eq('language', templateLanguage)
-    .maybeSingle();
+    .eq('language', templateLanguage);
+  if (templateId) templateQuery = templateQuery.eq('id', templateId);
+  const { data: rawTemplateRow, error: templateError } = await templateQuery.maybeSingle();
+  if (templateId && (templateError || !rawTemplateRow)) {
+    throw new BroadcastError('template_missing', 'This broadcast template is unavailable.', 409);
+  }
   if (rawTemplateRow && !isMessageTemplate(rawTemplateRow)) {
     throw new BroadcastError(
       'template_malformed',
@@ -578,7 +590,7 @@ export async function planBroadcastRetry(
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .select(
-      'id, created_at, template_name, template_language, template_variables, header_media_url, header_media_id, header_media_uploaded_at, status'
+      `created_at,template_name,template_language,template_variables,header_media_url,header_media_id,header_media_uploaded_at,${reviewColumns}`
     )
     .eq('id', broadcastId)
     .eq('account_id', accountId)
@@ -596,6 +608,16 @@ export async function planBroadcastRetry(
       'This broadcast is still sending. Wait for it to finish before retrying.',
       409
     );
+  }
+
+  if (broadcast.template_review || broadcast.template_category) {
+    if (['draft', 'scheduled', 'awaiting_template'].includes(broadcast.status)) {
+      throw new BroadcastError('template_review', 'This broadcast is waiting to start.', 409);
+    }
+    const review = await verifyBroadcastTemplate(db, accountId, broadcast as ReviewedBroadcast);
+    if (!review.saved || review.review !== 'ready') {
+      throw new BroadcastError('template_review', review.reason ?? 'Review the template on the broadcast before retrying.', 409);
+    }
   }
 
   const templateLanguage = broadcast.template_language || 'en_US';
@@ -678,7 +700,7 @@ export async function planBroadcastRetry(
   }
 
   const { phoneNumberId, accessToken, templateRow, connectionType } =
-    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
+    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage, broadcast.template_id);
 
   // Without the local template row we cannot tell whether this template
   // has a media header or body placeholders, so every downstream
@@ -804,6 +826,7 @@ export async function planBroadcastRetry(
   return {
     broadcastId,
     templateName: broadcast.template_name,
+    reviewedTemplateId: broadcast.template_id ?? undefined,
     templateLanguage,
     phoneNumberId,
     accessToken,
@@ -850,7 +873,7 @@ export async function planBroadcastSend(
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .select(
-      'id, created_at, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status'
+      'id, created_at, template_id, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status'
     )
     .eq('id', broadcastId)
     .eq('account_id', accountId)
@@ -922,7 +945,7 @@ export async function planBroadcastSend(
   }
 
   const { phoneNumberId, accessToken, templateRow, connectionType } =
-    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
+    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage, broadcast.template_id);
 
   // `template_params` was resolved and stored by the wizard at insert
   // time, so every row already carries exactly what to send — no
@@ -976,6 +999,7 @@ export async function planBroadcastSend(
   return {
     broadcastId,
     templateName: broadcast.template_name,
+    reviewedTemplateId: broadcast.template_id ?? undefined,
     templateLanguage,
     phoneNumberId,
     accessToken,
@@ -1010,7 +1034,7 @@ export async function planBroadcastStart(
   db: SupabaseClient,
   accountId: string,
   broadcastId: string,
-  from: ('scheduled' | 'draft')[] = ['scheduled'],
+  from: ('scheduled' | 'draft' | 'awaiting_template')[] = ['scheduled'],
   dueBy?: string
 ): Promise<BroadcastPlan> {
   // The wizard saves the broadcast first and its recipients after, and sets
@@ -1019,7 +1043,7 @@ export async function planBroadcastStart(
   // part of the list.
   const { data: expected, error: expectedError } = await db
     .from('broadcasts')
-    .select('total_recipients')
+    .select(`total_recipients,${reviewColumns}`)
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .maybeSingle();
@@ -1044,13 +1068,44 @@ export async function planBroadcastStart(
     );
   }
 
+  let checked: string | undefined;
+  if (expected?.template_review || expected?.template_category) {
+    if (!expected.total_recipients) {
+      throw new BroadcastError('incomplete', 'Save the recipients before starting this broadcast.', 409);
+    }
+    if (dueBy && expected.scheduled_at) {
+      const late = Date.parse(dueBy) - Date.parse(expected.scheduled_at);
+      if (late < 0 || late > maxLateMs()) {
+        throw new BroadcastError('conflict', 'The schedule changed.', 409);
+      }
+    }
+    if (!from.includes(expected.status as (typeof from)[number])) {
+      throw new BroadcastError('conflict', 'This broadcast can no longer be started.', 409);
+    }
+    const review = await verifyBroadcastTemplate(db, accountId, expected);
+    if (!review.saved || review.review !== 'ready') {
+      throw new BroadcastError('template_review', review.reason ?? 'Template review is required before sending.', 409);
+    }
+    checked = review.checked;
+  }
   let claim = db
     .from('broadcasts')
     .update({ status: 'sending', scheduled_at: null })
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .in('status', from);
-  if (dueBy) claim = claim.lte('scheduled_at', dueBy);
+  if (checked && expected?.template_id) {
+    claim = claim
+      .eq('template_checked_at', checked)
+      .eq('template_review', 'ready')
+      .eq('template_id', expected.template_id);
+    claim = expected.scheduled_at
+      ? claim.eq('scheduled_at', expected.scheduled_at)
+      : claim.is('scheduled_at', null);
+  }
+  if (dueBy && (!expected?.template_category || expected.scheduled_at)) {
+    claim = claim.lte('scheduled_at', dueBy);
+  }
   const { data: claimed, error } = await claim.select('id');
   if (error) {
     console.error('[broadcast-core] start claim error:', error);
@@ -1217,6 +1272,7 @@ export async function deliverBroadcast(
       lastStopCheck = Date.now();
       if (await wasStopped(db, plan.broadcastId)) {
         log.info('fan-out stopped', { broadcast: plan.broadcastId });
+        superseded = true;
         break;
       }
     }
@@ -1240,7 +1296,7 @@ export async function deliverBroadcast(
       .eq('id', recipient.recipientRowId)
       .eq('status', 'pending')
       .eq('attempt_count', recipient.attemptCount)
-      .select('id');
+      .select(plan.reviewedTemplateId ? 'id,broadcasts!inner(status,template_id,template_review)' : 'id');
     if (ownedError) {
       await db
         .from('broadcast_recipients')
@@ -1252,6 +1308,25 @@ export async function deliverBroadcast(
         })
         .eq('id', recipient.recipientRowId);
       continue;
+    }
+    if (plan.reviewedTemplateId && owned?.length) {
+      const campaign = (owned[0] as unknown as { broadcasts: ReviewedBroadcast }).broadcasts;
+      if (
+        campaign?.status !== 'sending' ||
+        campaign.template_id !== plan.reviewedTemplateId ||
+        campaign.template_review !== 'ready'
+      ) {
+        // This worker has finished its in-flight send. Only now can another worker resume the remaining rows.
+        if (campaign?.status === 'sending' && campaign.template_id === plan.reviewedTemplateId) {
+          await db.from('broadcasts')
+            .update({ status: 'awaiting_template' })
+            .eq('id', plan.broadcastId)
+            .eq('status', 'sending')
+            .eq('template_id', plan.reviewedTemplateId);
+        }
+        superseded = true;
+        break;
+      }
     }
     if (!owned || owned.length === 0) {
       // A stop or a newer send took this row, so this plan is out of date:

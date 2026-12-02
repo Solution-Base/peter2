@@ -29,7 +29,9 @@ clone or fork it to run your own CRM.
 - **Contacts + tags + custom fields**, CSV import, deduplication.
 - **Sales pipelines** (Kanban) with deals linked to conversations.
 - **Broadcasts** with Meta-approved templates, delivery + read
-  tracking, per-recipient variable substitution.
+  tracking, and per-recipient variable substitution. Owners and admins can create
+  a template in the wizard. Starting or scheduling submits it for Meta review.
+  Rejected templates and category changes appear on the broadcast for action.
 - **No-code automations** — triggers on inbound messages, new
   contacts, keywords, or schedule; conditional branches, waits,
   tags, webhooks. Visual builder.
@@ -98,6 +100,12 @@ Open <http://localhost:3001>. You'll be redirected to `/login` (or
 
 Prefer containers? See [docs/docker.md](./docs/docker.md) for the
 Dockerfile + Docker Compose setup.
+
+For immediate broadcast approval updates, subscribe your Meta app to
+`message_template_status_update` and `template_category_update` on the
+WhatsApp Business Account webhook. Set `NEXT_PUBLIC_SITE_URL` and
+`AUTOMATION_CRON_SECRET` for the existing Supabase scheduler to recheck
+waiting broadcasts when a webhook is missed.
 
 ## 🚀 Deploy on Hostinger (recommended)
 
