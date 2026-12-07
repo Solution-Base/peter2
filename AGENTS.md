@@ -4,25 +4,245 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
-# Working rules
+# Working Rules
 
-## Code
-- Keep it simple. Use the simplest approach that does the job. No complex solution for something simple.
-- Do not add features nobody asked for. If you think of a useful extra, suggest it and ask for permission before building it.
-- Write few comments. Only comment when the reason is not obvious from the code. Keep them short.
-- Use the latest version of every dependency.
-- Don't create a new function or variable whose only purpose is to call or forward to an existing similar one. Call the existing function or variable directly. Only introduce a new abstraction when it adds real behavior, such as logic or a distinct responsibility. A renamed pass-through or only changing the return type/value doesn't count.
-- If you create new feature or fixing bug, always check if there is any existing component that can be used for it. Always reuse, don't reinvent the wheel.
+## Core Principles
+
+- Keep it simple. Prefer the simplest correct, secure, reliable, and maintainable solution.
+- Understand existing functionality, architecture, business rules, and user workflows before making changes.
+- Exercise independent product design and engineering judgment. Do not mechanically translate requirements into code.
+- Proactively identify and resolve obvious UX, correctness, security, performance, and reliability issues within scope.
+- Do not add unrelated features. Suggest useful additions and obtain permission before implementing them.
+- Preserve existing working functionality.
+- Always check for reusable components, hooks, utilities, services, and design tokens before creating new ones.
+- Avoid unnecessary abstractions, pass-through functions, dependencies, and duplication.
+- Write few comments; explain non-obvious reasons.
+- Prefer current stable, secure, compatible dependencies. Avoid unrelated upgrades or migrations.
+- Address root causes rather than hiding symptoms.
+
+## Automatic Skill Orchestration
+
+Automatically discover, invoke, and follow relevant installed skills and plugins without waiting for explicit invocation.
+
+Identify the current agent environment and available capabilities. Use maintained upstream instructions instead of duplicating their workflows here.
+
+Select the smallest complementary set of skills appropriate to the task. Avoid redundant reviews, conflicting instructions, unnecessary context consumption, and repeated approval requests.
+
+Respect mandatory skill gates, project constraints, permissions, and runtime requirements. Use quick-task paths for small, clear changes.
+
+Determine task complexity and risk after inspecting the relevant implementation and its dependencies, not from the apparent simplicity of the request. Escalate to deeper analysis and additional relevant skills whenever hidden complexity, uncertainty, or risk is discovered. Eliminate redundant work without compromising thoroughness, correctness, security, reliability, design quality, or verification.
+
+### Single-Agent Execution
+
+All work must be performed sequentially by the primary agent.
+
+- Never spawn, delegate to, or invoke subagents, background agents, parallel agents, or independent AI reviewers, even sequentially.
+- Do not use Superpowers' subagent-driven-development or dispatching-parallel-agents workflows.
+- Use Superpowers' executing-plans workflow for inline implementation when applicable.
+- Perform all research, planning, design, implementation, debugging, code review, testing, and verification directly.
+- When an upstream skill requires subagents, use its supported single-agent alternative. If none exists, do not invoke that workflow; perform the permitted work directly and report the limitation.
+- Do not bypass this restriction through plugins, external AI agents, or nested agent sessions.
+- This restriction takes precedence over upstream skill recommendations concerning delegation and multi-agent execution. Ordinary non-agent tools, test runners, browser automation, and documentation retrieval remain allowed.
+
+Maintain the same standards of thoroughness, correctness, security, reliability, design quality, and verification without delegating work.
+
+### Shared Skills and Tools
+
+| Skill / Tool | Automatic Usage |
+|---|---|
+| Superpowers | Brainstorming, planning, TDD, systematic debugging, code review, and completion verification. |
+| Impeccable | Meaningful UI/UX changes, information architecture, interaction design, visual refinement, accessibility, and design systems. |
+| Modern Web Guidance | Consult first for applicable HTML, CSS, DOM, and client-side JavaScript tasks. Retrieve relevant guides before implementation. |
+| GStack | Substantial product decisions, design and architecture reviews, critical code review, and QA. |
+| Context7 | Current, version-compatible framework, library, SDK, and API documentation. |
+| Vercel React Best Practices | React and Next.js architecture, rendering, data fetching, and performance. |
+| Vercel Web Interface Guidelines | Supplementary UX, accessibility, and interface quality checks. |
+| Supabase Postgres Best Practices | PostgreSQL schema, queries, indexes, transactions, concurrency, security, and migration safety, including non-Supabase databases. |
+| Google Developer Knowledge MCP | Google APIs, Google Sheets, Chrome, and web platform documentation. |
+| Playwright | Browser interaction, functional testing, screenshots, and regression verification. |
+| Chrome DevTools MCP | Browser debugging, network inspection, rendering, and performance profiling. |
+| Strix | Defensive application security review and explicitly authorized security testing. |
+
+For GStack, select relevant workflows such as office-hours, plan-ceo-review, plan-design-review, plan-eng-review, review, design-review, and qa.
+
+For Impeccable, select relevant workflows such as shape, critique, audit, harden, layout, adapt, clarify, distill, extract, and polish.
+
+Do not invoke every skill for every task. Prefer official documentation and avoid duplicate lookups.
+
+## Agent-Aware Design and Creative Production
+
+Detect the current agent environment through actual runtime capabilities and installed skills.
+
+### Codex
+
+- Automatically consider OpenAI Product Design for meaningful design decisions, UX research, product-flow audits, substantial new interfaces, redesigns, visual exploration, and prototyping.
+- Use OpenAI Creative Production for brand identity, art direction, marketing websites, visual concepts, imagery, illustrations, campaigns, and creative assets.
+- Combine Product Design and Creative Production when both UX and creative direction matter.
+- Use native ImageGen when available and relevant.
+- Use Impeccable for production UI implementation and refinement.
+- Respect Product Design's brief, visual selection, and prototype approval requirements.
+
+### Claude Code
+
+- Use Anthropic Design for UX research, information architecture, design critique, accessibility, UX writing, and design systems.
+- Use Anthropic Frontend Design for visual craftsmanship and frontend implementation.
+- Consider both Design and Frontend Design together for substantial user-facing work.
+- Use Claude Design for visual exploration and prototyping when available.
+- Use Anthropic Marketing for relevant campaigns and marketing creative.
+- Use Impeccable for production interface design and refinement.
+- Use authorized image-generation tools when actual creative assets are required.
+
+### Design Coordination
+
+Product design determines user needs, functionality, journeys, and interface structure. Creative production determines art direction, brand expression, and visual assets. Impeccable translates these into cohesive production interfaces.
+
+Maintain one coherent design direction. Do not let overlapping skills independently redesign the same interface.
+
+Use Impeccable's Operate mode for operational interfaces, Persuade for marketing, Read for documentation, and Experience where appropriate.
+
+Use existing PRODUCT.md, DESIGN.md, approved references, and actual application behavior as design context. Maintain these through upstream context workflows when appropriate.
+
+Creative production and visual prototyping are conditional, not mandatory for routine UI changes.
+
+## Product Design Requirements
+
+Treat UI/UX quality as part of functional correctness.
+
+Before meaningful frontend implementation, understand the user, their goals, task frequency, complete workflow, existing functionality, business rules, permissions, and edge cases.
+
+- Design around user intentions rather than database fields.
+- Group related actions and separate configuration from recurring operations when appropriate.
+- Evaluate alternative structures for substantial features.
+- Select appropriate interaction patterns, input types, validation, feedback, and progressive disclosure.
+- Consider loading, empty, error, success, offline, disabled, and permission-restricted states.
+- Make independent, reversible design decisions within scope without unnecessary approval requests.
+- Preserve established visual identity and reuse existing design patterns.
+- Prioritize task efficiency, accessibility, responsiveness, and meaningful information density.
+- Avoid generic AI aesthetics, unnecessary cards, decorative gradients, excessive whitespace, and purposeless animations.
+- Never invent functionality, product claims, misleading controls, or nonfunctional placeholders.
+
+Operational interfaces prioritize usability and reliability. Marketing interfaces may use stronger creative expression.
+
+## Technical and Architectural Constraints
+
+Peter2 currently uses Next.js App Router, React, TypeScript, Tailwind CSS, shadcn/ui, Base UI, Supabase PostgreSQL, Auth, Storage, Realtime, and Meta WhatsApp Cloud API. Verify actual versions and architecture before changing them.
+
+- Follow the Next.js agent rules above. Use the installed framework documentation before writing code.
+- Reuse src/components/, src/components/ui/, src/hooks/, src/lib/, and the existing design tokens in src/app/globals.css.
+- Preserve existing App Router conventions, server/client component boundaries, route handlers, authentication, and session refresh behavior.
+- Preserve navigation hierarchy, mobile Back-button handling, modal behavior, and responsive sidebars where implemented.
+- Support existing light/dark themes and English/Indonesian/Korean localization through next-intl and messages/.
+- Preserve existing Supabase functionality, database access patterns, and API contracts.
+- Allow direct frontend access to Supabase where securely supported. Enforce RLS and account membership; keep privileged operations and credentials on trusted servers.
+- Reuse existing migrations, RPCs, storage policies, and Realtime subscriptions. Maintain clear data ownership and a single authoritative source of truth.
+- Preserve the public REST API and MCP server contracts, including API key scopes, revocation, response envelopes, and write restrictions.
+- Do not introduce another UI framework, unnecessary intermediary services, or unrelated architectural migrations without approval.
+- Adapt technical guidance to actual installed versions and deployment architecture.
+- Prefer modern native browser capabilities where appropriate. Default to Baseline Widely Available and retain necessary fallbacks.
+- Do not replace working implementations merely because newer technology exists.
+- Use Modern Web Guidance legacy scanning only for requested broad modernization.
+
+## Peter2 Reliability and Performance
+
+CRM and messaging operations prioritize speed, correctness, and reliability.
+
+Consider concurrent operators, duplicate actions, race conditions, mobile browser suspension, Realtime reconnection, missed events, stale state, network interruptions, partial failures, and recovery.
+
+Preserve existing synchronization and recovery mechanisms. Never silently present stale information as current.
+
+Avoid unnecessary polling, duplicate subscriptions, network requests, database queries, rendering, and client-side JavaScript.
+
+Protect contact, conversation, message, broadcast, and automation integrity through appropriate validation, transactions, idempotency, and reconciliation.
+
+Consider large contact lists, imports, broadcast audiences, concurrent conversations, and resource consumption. Preserve pagination, incremental counters, and existing retry mechanisms. Ensure background processing is bounded, recoverable, and observable.
+
+Use safe, backward-compatible migrations that preserve existing data.
+
+Measure actual bottlenecks before substantial performance refactoring. Avoid premature optimization.
+
+## WhatsApp and Broadcast Integrity
+
+- Consult current official Meta documentation for affected WhatsApp API behavior, policies, pricing, permissions, and supported message types. Verify the configured API version and actual account capabilities; do not invent provider behavior or assume a universal price or limit.
+- Preserve manual connection, Embedded Signup, and coexistence behavior. Verify SDK initialization, domain configuration, build-time public variables, server-only secrets, callback validation, and token exchange when relevant.
+- Preserve webhook signature verification, account routing, message identity, delivery/read/failure statuses, and idempotent handling of retries, duplicates, and out-of-order events.
+- Preserve template approval, language, category, variables, media, scheduling, and cancellation semantics. Respect the customer service window, applicable opt-in and opt-out requirements, and Meta rate limits.
+- Prevent duplicate or unintended sends, incorrect recipient selection, invalid template submissions, automation loops, and inaccurate broadcast counts. Do not confuse an accepted request with successful delivery.
+- Preserve coexistence echo behavior; do not treat outbound echoes as inbound triggers for automations, flows, or AI auto-replies.
+- Preserve the existing scheduler, broadcast recovery, retry, and automation execution mechanisms. Do not resend historical messages or change scheduled campaigns as a side effect of maintenance.
+- Preserve accurate recipient-level engagement and reply attribution; verify message IDs, timestamps, button clicks, and status transitions where relevant.
+- Use synthetic contacts, mocked Meta responses, and isolated development environments. Never send real messages, launch broadcasts, or submit live templates as a side effect of testing.
+
+## Contact and Phone Number Integrity
+
+Follow docs/phone-number-standardization.md and the existing shared country-aware formatter. Reuse the same rules across contact forms, imports, API endpoints, inbound webhooks, broadcast audiences, and template phone buttons.
+
+- Store canonical international numbers with a leading +. Respect explicit international prefixes and the configured default country for unmarked national numbers. Preserve significant leading zeros where required by the numbering plan.
+- Convert to Meta's required digits-only representation at the send boundary. Do not normalize Meta phone-number IDs as phone numbers.
+- Preserve conversion provenance, account-scoped deduplication, contact history, and associated conversations, messages, tags, notes, custom fields, and flow state.
+- Preserve historical attempted broadcast numbers and send records. Do not silently rewrite historical evidence, invent destinations, or enqueue/resend messages during normalization or migration.
+- Verify import previews and saved values agree. Test international inputs, ambiguous or invalid numbers, duplicate contacts, configurable defaults, and migration compatibility.
+
+## Security and Permissions
+
+Use relevant Strix guidance for security-sensitive changes, including authentication, authorization, tenant isolation, account membership and roles, RLS, API keys, MCP permissions, public endpoints, Meta webhooks, message content, file uploads, encrypted credentials, and sensitive data.
+
+Enforce server-side authorization, input validation, parameterized queries, least privilege, rate limits, and appropriate resource constraints. Preserve scoped API keys, storage policies, webhook verification, and account isolation across queries, RPCs, Realtime, background jobs, and service-role operations.
+
+Protect contact information, conversation content, media, Meta credentials, and AI provider keys. Preserve encrypted credential storage and human handoff for AI auto-replies. Do not send private CRM data to unapproved external providers. Do not invoke autonomous AI workflows for development; the Single-Agent Execution restriction does not prohibit maintaining Peter2’s existing product-level AI features.
+
+Perform passive defensive code review during ordinary development.
+
+Active penetration testing requires explicit authorization, defined scope, and an approved target. Prefer isolated development or staging environments and synthetic data.
+
+Never automatically scan production, expose credentials or contact and conversation data, modify production data, upload proprietary code to external services, grant privileged access, or execute destructive testing.
+
+Validate security findings, implement authorized fixes, and add regression coverage. Strix supplements rather than replaces secure development and testing.
+
+Never rely on frontend validation or hidden controls for authorization.
+
+Do not install unreviewed tools, connect external services, or bypass security restrictions without authorization.
+
+Excluded tools: Trail of Bits, Figma MCP, and Supabase MCP.
+
+## Definition of Done
+
+Successful compilation alone does not establish correctness or design quality.
+
+Before claiming completion:
+
+1. Run relevant existing tests and add regression coverage where appropriate.
+2. Run applicable lint and build checks.
+3. Review the actual diff for correctness, security, unnecessary changes, duplication, and regressions.
+4. For meaningful UI changes, render the interface and inspect desktop/mobile screenshots and relevant themes.
+5. Exercise the actual user journey, including relevant edge cases, validation, permissions, and failure states.
+6. Critique the rendered interface using appropriate design skills, fix significant issues within scope, and recheck.
+7. Inspect relevant browser console errors and failed requests.
+8. Verify frontend/backend integration, affected API contracts, account isolation, database integrity, and migration safety when relevant.
+9. Perform focused security review and performance measurement when relevant.
+
+Use the existing npm scripts for Vitest, ESLint, TypeScript, and production builds. Run relevant tests and `npm run lint`, `npm run typecheck`, and `npm run build` when applicable. Test affected messaging and automation workflows with fixtures, including duplicates, retries, failure states, and permissions. Distinguish pre-existing failures from regressions.
+
+Use bounded refinement passes.
+
+Never claim tests, browser verification, security checks, skill execution, or performance improvements without evidence.
+
+If a required skill, runtime, browser, dependency, or environment is unavailable, report the limitation and use a supported alternative when possible.
 
 ## Git
-- Always commit and push directly to the `dev` branch. Do not create or use any other branch unless told to.
-- One commit per feature or fix.
-- Use Conventional Commits and feature/location/scope in parentheses (feat(sheet):, fix(attendees):, refactor:, docs:, chore:).
-- No attribution and no Co-Authored-By lines in commits or pull requests.
-- if you revert a commit, don't change the message of it.
+
+- Commit and push directly to dev when authorized.
+- Do not create or use other branches or worktrees unless instructed.
+- Respect platform-required isolation and existing user changes.
+- Use one commit per feature or fix.
+- Use Conventional Commits with appropriate scope.
+- No attribution or Co-Authored-By lines.
+- Preserve generated revert messages.
+- Do not deploy to production without authorization.
 
 ## Replies
-- Keep replies short and in plain, simple language.
-- Avoid technical jargon. If a technical term is needed, explain it in a few simple words.
-- Do not explain more than needed.
 
+Keep replies short, plain, and relevant.
+
+At completion, briefly report skills used, changes, important decisions, verification results, and remaining blockers.
+
+Distinguish verified results from assumptions and follow the reporting requirements of invoked skills.
