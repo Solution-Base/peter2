@@ -6,25 +6,11 @@ import {
   DELIVER_BUDGET_MS,
   DELIVERY_WRITE_RESERVE_MS,
   ROUTE_MAX_DURATION_SECONDS,
-  SEND_BATCH_DELAY_MS,
   getSendPacing,
   recipientLimitForTier,
 } from './broadcast-limits';
 
-// getSendPacing's batch sizes (20 / 80 / 1000) are inlined in
-// broadcast-limits.ts rather than exported as named constants, so
-// these tests assert against the same literals.
-const SEND_BATCH_SIZE = 20;
-const SEND_BATCH_SIZE_FAST = 80;
-const SEND_BATCH_SIZE_HIGH = 1000;
-
-// recipientLimitForTier's default-tier fallback (delivery budget ÷
-// per-message cost of the conservative-default batch shape) is now
-// computed inline rather than through a standalone exported function,
-// so these tests mirror the same formula to check against it.
-const DEFAULT_RECIPIENT_LIMIT = Math.floor(
-  DELIVER_BUDGET_MS / (SEND_BATCH_DELAY_MS / SEND_BATCH_SIZE)
-);
+const DEFAULT_RECIPIENT_LIMIT = Math.floor(DELIVER_BUDGET_MS / 50);
 
 // broadcast-limits.ts is the single source of truth for the send
 // pipeline's numbers, but two things stop it from being enforceable by
@@ -171,99 +157,20 @@ describe('recipientLimitForTier converts Meta live messaging-limit tier into a r
   });
 });
 
-describe("the fan-out paces from getSendPacing's shared batch sizes", () => {
-  // Both send paths (a fresh wizard send and a retry) now go through
-  // `deliverBroadcast` in `after()` — the dashboard hook no longer
-  // loops batches from the browser itself (see
-  // `use-broadcast-sending.ts`'s Step 4), so there is exactly one
-  // place left that pages sends, and this guards that it still resolves
-  // pacing from the shared module rather than a hard-coded number.
-  //
-  // Pacing itself now varies primarily by Meta's live-reported
-  // throughput tier (`getSendPacing`), not a static per-connection-type
-  // guess — connection_type only still matters as the one input
-  // `getSendPacing`'s `isCoexistence` clamp needs (see broadcast-limits.ts)
-  // — so this no longer asserts the literal constant names appear; it
-  // asserts the send loop defers to the shared resolver instead of
-  // inlining its own batch shape.
-
-  const SEND_PATHS = ['src/lib/whatsapp/broadcast-core.ts'];
-
-  it.each(SEND_PATHS)('%s paces via getSendPacing', (relPath) => {
-    const source = readFileSync(join(process.cwd(), relPath), 'utf8');
-    expect(source).toContain('getSendPacing');
+describe('getSendPacing', () => {
+  it.each([null, undefined, '', 'future-tier'])('uses a safe fallback for %s', (level) => {
+    expect(getSendPacing(level)).toEqual({ messagesPerSecond: 20, intervalMs: 50 });
   });
 
-  it('bills capacity at the rate the batch shape actually achieves', () => {
-    // Stated without naming the interval, since it is now just the
-    // default recipient-limit formula's default: one batch-delay of
-    // budget buys exactly one batch. Tuning either constant moves the
-    // recipient limit with it rather than leaving the cap describing
-    // pacing that no longer runs.
-    expect(
-      Math.floor(SEND_BATCH_DELAY_MS / (SEND_BATCH_DELAY_MS / SEND_BATCH_SIZE))
-    ).toBe(SEND_BATCH_SIZE);
-    expect(
-      Math.floor(
-        (SEND_BATCH_DELAY_MS * 10) / (SEND_BATCH_DELAY_MS / SEND_BATCH_SIZE)
-      )
-    ).toBe(SEND_BATCH_SIZE * 10);
+  it('uses live throughput automatically', () => {
+    expect(getSendPacing('STANDARD')).toEqual({ messagesPerSecond: 80, intervalMs: 12.5 });
+    expect(getSendPacing('HIGH')).toEqual({ messagesPerSecond: 1000, intervalMs: 1 });
   });
 
-  it("getSendPacing keeps the conservative default within Meta's lowest documented ceiling", () => {
-    for (const level of [null, undefined, ''] as const) {
-      const pacing = getSendPacing(level);
-      const optimisticMps = pacing.batchSize / (pacing.batchDelayMs / 1000);
-      expect(pacing.batchSize).toBe(SEND_BATCH_SIZE);
-      expect(optimisticMps).toBeLessThanOrEqual(20);
-    }
-  });
-
-  it("getSendPacing scales batch size with Meta's live-reported tier", () => {
-    const unknown = getSendPacing(null);
-    const standard = getSendPacing('STANDARD');
-    const high = getSendPacing('HIGH');
-    const unrecognized = getSendPacing('some-new-tier');
-
-    expect(standard.batchSize).toBe(SEND_BATCH_SIZE_FAST);
-    expect(high.batchSize).toBe(SEND_BATCH_SIZE_HIGH);
-    expect(unrecognized.batchSize).toBe(SEND_BATCH_SIZE);
-
-    // Ordering should hold regardless of the exact constants above.
-    expect(high.batchSize).toBeGreaterThan(standard.batchSize);
-    expect(standard.batchSize).toBeGreaterThan(unrecognized.batchSize);
-    // No live figure and an unrecognized tier both get the same default.
-    expect(unrecognized.batchSize).toBe(unknown.batchSize);
-
-    // The pause between groups doesn't change with tier — only batch
-    // size does.
-    expect(standard.batchDelayMs).toBe(unknown.batchDelayMs);
-    expect(high.batchDelayMs).toBe(unknown.batchDelayMs);
-  });
-
-  it('getSendPacing clamps to the coexistence ceiling regardless of the reported tier', () => {
-    for (const level of [
-      'STANDARD',
-      'HIGH',
-      'some-new-tier',
-      null,
-      undefined,
-    ] as const) {
-      const pacing = getSendPacing(level, true);
-      expect(pacing.batchSize).toBeLessThanOrEqual(SEND_BATCH_SIZE);
-    }
-  });
-
-  it('the coexistence clamp never raises pacing above what the tier alone would give', () => {
-    // The clamp is a ceiling, not a floor — the conservative default
-    // (20) should come through unchanged, not get bumped up.
-    const unknownCoexistence = getSendPacing(null, true);
-    const unknownNonCoexistence = getSendPacing(null, false);
-    expect(unknownCoexistence.batchSize).toBe(unknownNonCoexistence.batchSize);
-  });
-
-  it('isCoexistence defaults to false — omitting it must not silently clamp', () => {
-    expect(getSendPacing('HIGH')).toEqual(getSendPacing('HIGH', false));
-    expect(getSendPacing('HIGH').batchSize).toBe(SEND_BATCH_SIZE_HIGH);
+  it('uses the lower of the custom speed and the available WhatsApp rate', () => {
+    expect(getSendPacing('HIGH', false, 1)).toEqual({ messagesPerSecond: 1, intervalMs: 1000 });
+    expect(getSendPacing('STANDARD', false, 1000).messagesPerSecond).toBe(80);
+    expect(getSendPacing('HIGH', true, 80).messagesPerSecond).toBe(20);
+    expect(getSendPacing(null, false, 80).messagesPerSecond).toBe(20);
   });
 });

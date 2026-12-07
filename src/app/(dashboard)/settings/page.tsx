@@ -12,6 +12,7 @@ import { ProfileForm } from '@/components/settings/profile-form';
 import { SecurityPanel } from '@/components/settings/security-panel';
 import { AppearancePanel } from '@/components/settings/appearance-panel';
 import { WhatsAppConfig } from '@/components/settings/whatsapp-config';
+import { BroadcastSettings } from '@/components/settings/broadcast-settings';
 import { QuickRepliesManager } from '@/components/settings/quick-replies-manager';
 import { DealsSettings } from '@/components/settings/deals-settings';
 import { MembersTab } from '@/components/settings/members-tab';
@@ -81,6 +82,7 @@ function SettingsPageInner() {
     security: <SecurityPanel />,
     appearance: <AppearancePanel />,
     whatsapp: <WhatsAppConfig />,
+    broadcasts: <BroadcastSettings />,
     'quick-replies': <QuickRepliesManager />,
     deals: <DealsSettings />,
     members: <MembersTab />,

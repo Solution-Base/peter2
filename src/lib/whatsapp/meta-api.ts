@@ -526,6 +526,7 @@ export interface SendTemplateMessageArgs {
   messageParams?: SendTimeParams
   /** Meta's message_id of the message being replied to. */
   contextMessageId?: string
+  signal?: AbortSignal
 }
 
 /**
@@ -552,6 +553,7 @@ export async function sendTemplateMessage(
     template,
     messageParams,
     contextMessageId,
+    signal,
   } = args
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
 
@@ -601,6 +603,7 @@ export async function sendTemplateMessage(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)

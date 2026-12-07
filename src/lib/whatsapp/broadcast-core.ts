@@ -110,6 +110,7 @@ interface PlannedRecipient {
 
 export interface BroadcastPlan {
   broadcastId: string;
+  runStartedAt?: string | null;
   templateName: string;
   templateLanguage: string;
   phoneNumberId: string;
@@ -128,6 +129,7 @@ export interface BroadcastPlan {
    * `planBroadcastRetry`/`planBroadcastSend`.
    */
   connectionType?: WhatsAppConnectionType;
+  sendMps?: number | null;
   /**
    * True when this plan re-sends already-failed rows. Changes how the
    * terminal broadcast status is computed: a retry where everything
@@ -279,6 +281,7 @@ async function loadSendContext(
   accessToken: string;
   templateRow: MessageTemplate | null;
   connectionType: WhatsAppConnectionType;
+  sendMps: number | null;
 }> {
   const { data: config, error: configError } = await db
     .from('whatsapp_config')
@@ -293,13 +296,15 @@ async function loadSendContext(
     );
   }
 
-  const { data: rawTemplateRow } = await db
-    .from('message_templates')
-    .select('*')
-    .eq('account_id', accountId)
-    .eq('name', templateName)
-    .eq('language', templateLanguage)
-    .maybeSingle();
+  const [{ data: rawTemplateRow }, { data: account, error: accountError }] = await Promise.all([
+    db.from('message_templates').select('*').eq('account_id', accountId)
+      .eq('name', templateName).eq('language', templateLanguage).maybeSingle(),
+    db.from('accounts').select('broadcast_send_mps').eq('id', accountId).maybeSingle(),
+  ]);
+  if (accountError) {
+    console.error('[broadcast-core] send speed read error:', accountError);
+    throw new BroadcastError('internal', 'Failed to read broadcast send speed', 500);
+  }
   if (rawTemplateRow && !isMessageTemplate(rawTemplateRow)) {
     throw new BroadcastError(
       'template_malformed',
@@ -317,6 +322,7 @@ async function loadSendContext(
     // to the pacing-conservative 'coexistence' rather than assume the
     // faster profile is safe.
     connectionType: (config.connection_type as WhatsAppConnectionType) ?? 'coexistence',
+    sendMps: account?.broadcast_send_mps ?? null,
   };
 }
 
@@ -356,7 +362,7 @@ export async function createBroadcast(
 
   // Meta credentials + template row (fail fast before anything is
   // persisted or sent).
-  const { phoneNumberId, accessToken, templateRow, connectionType } =
+  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
     await loadSendContext(db, accountId, templateName, templateLanguage);
 
   // Resolve each recipient to a contact. Invalid phones are dropped
@@ -477,7 +483,7 @@ export async function createBroadcast(
           }
         : {}),
     })
-    .select('id')
+    .select('id, started_at')
     .single();
   if (bErr || !broadcast) {
     console.error('[broadcast-core] create broadcast error:', bErr);
@@ -521,12 +527,14 @@ export async function createBroadcast(
 
   return {
     broadcastId: broadcast.id,
+    runStartedAt: broadcast.started_at,
     templateName,
     templateLanguage,
     phoneNumberId,
     accessToken,
     templateRow,
     connectionType,
+    sendMps,
     planned,
     rejected,
   };
@@ -677,7 +685,7 @@ export async function planBroadcastRetry(
     };
   }
 
-  const { phoneNumberId, accessToken, templateRow, connectionType } =
+  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
     await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
 
   // Without the local template row we cannot tell whether this template
@@ -794,21 +802,27 @@ export async function planBroadcastRetry(
 
   // Back to 'sending' so the list page resumes polling and Delete stays
   // disabled while the fan-out runs.
+  let runStartedAt: string | null | undefined;
   if (planned.length > 0) {
-    await db
+    const { data: run } = await db
       .from('broadcasts')
       .update({ status: 'sending', updated_at: new Date().toISOString() })
-      .eq('id', broadcastId);
+      .eq('id', broadcastId)
+      .select('started_at')
+      .single();
+    runStartedAt = run?.started_at;
   }
 
   return {
     broadcastId,
+    runStartedAt,
     templateName: broadcast.template_name,
     templateLanguage,
     phoneNumberId,
     accessToken,
     templateRow,
     connectionType,
+    sendMps,
     planned,
     rejected: 0,
     isRetry: true,
@@ -850,7 +864,7 @@ export async function planBroadcastSend(
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .select(
-      'id, created_at, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status'
+      'id, created_at, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status, started_at'
     )
     .eq('id', broadcastId)
     .eq('account_id', accountId)
@@ -921,7 +935,7 @@ export async function planBroadcastSend(
     };
   }
 
-  const { phoneNumberId, accessToken, templateRow, connectionType } =
+  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
     await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
 
   // `template_params` was resolved and stored by the wizard at insert
@@ -975,12 +989,14 @@ export async function planBroadcastSend(
 
   return {
     broadcastId,
+    runStartedAt: broadcast.started_at,
     templateName: broadcast.template_name,
     templateLanguage,
     phoneNumberId,
     accessToken,
     templateRow,
     connectionType,
+    sendMps,
     planned,
     rejected: 0,
   };
@@ -1076,7 +1092,11 @@ export async function planBroadcastStart(
   }
 }
 
-const STOP_CHECK_INTERVAL_MS = 2000;
+const STOP_CHECK_INTERVAL_MS = 2_000;
+const MAX_IN_FLIGHT = 80;
+const META_SEND_TIMEOUT_MS = 10_000;
+const DISPATCH_STALE_MS = 60_000;
+const SEND_WINDOW_ELAPSED = 'Send window elapsed — retry again';
 
 /** True once something other than a running fan-out moved the broadcast off 'sending'. */
 async function wasStopped(db: SupabaseClient, broadcastId: string): Promise<boolean> {
@@ -1090,9 +1110,8 @@ async function wasStopped(db: SupabaseClient, broadcastId: string): Promise<bool
 
 /**
  * Stop a running broadcast. Recipients not yet sent become 'failed' so
- * the normal retry resumes them. The running fan-out checks each row
- * before sending it, so it skips those at once, and it also notices the
- * status change within a couple of seconds and ends.
+ * the normal retry resumes them. Wait for recipients already claimed by
+ * the worker to settle before opening the broadcast for retry.
  */
 export async function stopBroadcast(
   db: SupabaseClient,
@@ -1101,7 +1120,7 @@ export async function stopBroadcast(
 ): Promise<void> {
   const { data: broadcast, error } = await db
     .from('broadcasts')
-    .select('id, status')
+    .select('id, status, started_at')
     .eq('id', broadcastId)
     .eq('account_id', accountId)
     .maybeSingle();
@@ -1121,15 +1140,30 @@ export async function stopBroadcast(
     .update({
       status: 'failed',
       error_message: 'Stopped — retry to resume',
+      dispatch_started_at: null,
     })
     .eq('broadcast_id', broadcastId)
-    .eq('status', 'pending');
+    .eq('status', 'pending')
+    .or(`dispatch_started_at.is.null,dispatch_started_at.lt.${new Date(Date.now() - DISPATCH_STALE_MS).toISOString()}`);
   if (updateError) {
     console.error('[broadcast-core] stop recipients error:', updateError);
     throw new BroadcastError('internal', 'Failed to stop broadcast', 500);
   }
 
-  await finalizeBroadcastStatus(db, broadcastId, 0, true);
+  // Let accepted requests record their result before allowing a retry.
+  const drainDeadline = Date.now() + META_SEND_TIMEOUT_MS + STOP_CHECK_INTERVAL_MS;
+  while (true) {
+    const { data: active, error } = await db.from('broadcast_recipients')
+      .select('id').eq('broadcast_id', broadcastId).eq('status', 'pending')
+      .not('dispatch_started_at', 'is', null).limit(1);
+    if (error) throw new BroadcastError('internal', 'Failed to check in-flight messages', 500);
+    if (!active?.length) break;
+    if (Date.now() >= drainDeadline) {
+      throw new BroadcastError('conflict', 'Some messages are still sending. Try stopping again shortly.', 409);
+    }
+    await sleep(250);
+  }
+  await finalizeBroadcastStatus(db, broadcastId, 0, true, broadcast.started_at);
 }
 
 /**
@@ -1138,11 +1172,8 @@ export async function stopBroadcast(
  * Best-effort per recipient — one failure never aborts the rest.
  * Designed to run inside `after()`.
  *
- * Paced in groups sized by `getSendPacing`, resolved from a live
- * throughput check against Meta for this account and clamped to the
- * coexistence ceiling when `plan.connectionType === 'coexistence'`.
- * Bounded by DELIVER_BUDGET_MS so the invocation isn't killed
- * mid-write.
+ * Sends overlap while their starts are spaced at the workspace speed,
+ * capped by the live Meta tier and coexistence limit.
  *
  * The per-status count columns on `broadcasts` are owned by the DB
  * aggregate trigger (migrations 003/005): each recipient-row update
@@ -1156,108 +1187,48 @@ export async function deliverBroadcast(
   plan: BroadcastPlan
 ): Promise<void> {
   let sentCount = 0;
-  // Set when a row turned out to belong to someone else (see below).
   let superseded = false;
+  let stopped = false;
   const startedAt = Date.now();
   let lastStopCheck = startedAt;
-  const throughput = await getPhoneNumberThroughput({
-    phoneNumberId: plan.phoneNumberId,
-    accessToken: plan.accessToken,
-  });
-  const pacing = getSendPacing(
-    throughput?.level,
-    plan.connectionType === 'coexistence',
-  );
+  let nextRecipient = 0;
+  let nextSendAt = 0;
+  let turn = Promise.resolve();
 
-  log.info('fan-out started', {
-    broadcast: plan.broadcastId,
-    recipients: plan.planned.length,
-    template: plan.templateName,
-    retry: Boolean(plan.isRetry),
-    throughputLevel: throughput?.level,
-    batchSize: pacing.batchSize,
-    batchDelayMs: pacing.batchDelayMs,
-  });
+  async function deliverRecipient(recipient: PlannedRecipient, intervalMs: number) {
+    const expired = () => Date.now() - startedAt >= DELIVER_BUDGET_MS;
 
-  // Everything below runs inside try/finally so the terminal status is
-  // written even when the loop throws (an unreachable DB, a bug in the
-  // send path). Leaving the row on 'sending' is not a cosmetic problem:
-  // both the list and detail pages poll *because* a broadcast is
-  // 'sending', so a stranded row means those pages poll Supabase every
-  // five seconds forever, for every viewer, with nothing left to report.
-  try {
-  for (const [index, recipient] of plan.planned.entries()) {
-    // Deadline guard — stop while there is still time to write the
-    // remaining rows, rather than being killed mid-loop and stranding
-    // them in 'pending'. Checked before the batch pause below, so an
-    // already-blown budget doesn't spend a further batch pause of the
-    // write reserve on a sleep it will never send after.
-    if (Date.now() - startedAt > DELIVER_BUDGET_MS) {
-      const unsent = plan.planned.slice(index);
-      console.warn(
-        `[broadcast-core] delivery budget elapsed for ${plan.broadcastId}; ${unsent.length} recipient(s) not attempted`
-      );
-      for (const pending of unsent) {
-        await db
-          .from('broadcast_recipients')
-          .update({
-            status: 'failed',
-            error_message: 'Send window elapsed — retry again',
-            phone_attempted: internationalPhone(`+${toMetaPhone(pending.phone)}`),
-            template_params: pending.params,
-          })
-          .eq('id', pending.recipientRowId);
-      }
-      break;
+    async function failUnclaimed(message: string) {
+      await db.from('broadcast_recipients').update({
+        status: 'failed',
+        error_message: message,
+        phone_attempted: internationalPhone(`+${toMetaPhone(recipient.phone)}`),
+        template_params: recipient.params,
+      }).eq('id', recipient.recipientRowId).eq('attempt_count', recipient.attemptCount)
+        .eq('status', 'pending').is('dispatch_started_at', null);
     }
 
-    // Stop button: the stop endpoint moves the broadcast off 'sending'.
-    // Polled on a timer rather than per recipient to keep reads cheap.
-    if (Date.now() - lastStopCheck >= STOP_CHECK_INTERVAL_MS) {
-      lastStopCheck = Date.now();
-      if (await wasStopped(db, plan.broadcastId)) {
-        log.info('fan-out stopped', { broadcast: plan.broadcastId });
-        break;
-      }
+    if (expired()) {
+      await failUnclaimed(SEND_WINDOW_ELAPSED);
+      return;
     }
 
-    // Batch pacing, mirroring use-broadcast-sending: nothing throttles
-    // the sends inside a group, then one flat pause before the next.
-    // Expressed as a modulo on the flat index rather than a chunk loop
-    // so the per-recipient deadline guard above still runs — the client
-    // has no duration budget to guard, the server does.
-    if (index > 0 && index % pacing.batchSize === 0) {
-      await sleep(pacing.batchDelayMs);
-    }
-
-    // Still waiting for this send? Stop fails the unsent rows and a retry
-    // claims them again with a higher attempt_count, so a row that moved on
-    // belongs to someone else now — sending it here would be a duplicate.
-    // The write changes nothing; it only reports whether the row matched.
-    const { data: owned, error: ownedError } = await db
-      .from('broadcast_recipients')
-      .update({ status: 'pending' })
+    // A stop can fail an unclaimed row, but a claimed row has to settle
+    // before the same recipient can be retried.
+    const { data: owned, error: ownedError } = await db.from('broadcast_recipients')
+      .update({ dispatch_started_at: new Date().toISOString() })
       .eq('id', recipient.recipientRowId)
       .eq('status', 'pending')
       .eq('attempt_count', recipient.attemptCount)
+      .is('dispatch_started_at', null)
       .select('id');
     if (ownedError) {
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'failed',
-          error_message: `Could not check the message before sending: ${ownedError.message}`,
-          phone_attempted: internationalPhone(`+${toMetaPhone(recipient.phone)}`),
-          template_params: recipient.params,
-        })
-        .eq('id', recipient.recipientRowId);
-      continue;
+      await failUnclaimed(`Could not check the message before sending: ${ownedError.message}`);
+      return;
     }
-    if (!owned || owned.length === 0) {
-      // A stop or a newer send took this row, so this plan is out of date:
-      // end now rather than walk the rest, and leave the status alone.
+    if (!owned?.length) {
       superseded = true;
-      break;
+      return;
     }
 
     const variants = phoneVariants(toMetaPhone(recipient.phone));
@@ -1289,17 +1260,40 @@ export async function deliverBroadcast(
           if (countError) throw new Error('Could not initialize click tracking.');
           messageParams = { ...messageParams, buttonParams: { ...messageParams?.buttonParams, [index]: link.token } };
         }
-        const result = await sendTemplateMessage({
-          phoneNumberId: plan.phoneNumberId,
-          accessToken: plan.accessToken,
-          to: variant,
-          templateName: plan.templateName,
-          language: plan.templateLanguage,
-          template: plan.templateRow ?? undefined,
-          messageParams,
-          params: recipient.params,
+        let request: ReturnType<typeof sendTemplateMessage> | undefined;
+        const slot = turn.then(async () => {
+          const wait = Math.ceil(nextSendAt - Date.now());
+          if (wait > 0) await sleep(wait);
+          if (expired()) {
+            lastError = SEND_WINDOW_ELAPSED;
+            return;
+          }
+          if (Date.now() - lastStopCheck >= STOP_CHECK_INTERVAL_MS) {
+            lastStopCheck = Date.now();
+            if (await wasStopped(db, plan.broadcastId)) stopped = superseded = true;
+          }
+          if (stopped) {
+            lastError = 'Stopped — retry to resume';
+            return;
+          }
+
+          nextSendAt = Date.now() + intervalMs;
+          request = sendTemplateMessage({
+            phoneNumberId: plan.phoneNumberId,
+            accessToken: plan.accessToken,
+            to: variant,
+            templateName: plan.templateName,
+            language: plan.templateLanguage,
+            template: plan.templateRow ?? undefined,
+            messageParams,
+            params: recipient.params,
+            signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
+          });
         });
-        sentMessageId = result.messageId;
+        turn = slot.catch(() => {});
+        await slot;
+        if (!request) break;
+        sentMessageId = (await request).messageId;
         lastError = null;
         break;
       } catch (error) {
@@ -1316,32 +1310,48 @@ export async function deliverBroadcast(
       }
     }
 
-    if (sentMessageId) {
-      sentCount++;
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'sent',
-          sent_at: new Date().toISOString(),
-          whatsapp_message_id: sentMessageId,
-          error_message: null,
-          phone_attempted: internationalPhone(`+${toMetaPhone(attemptedPhone)}`),
-          template_params: recipient.params,
-        })
-        .eq('id', recipient.recipientRowId);
-    } else {
-      await db
-        .from('broadcast_recipients')
-        .update({
-          status: 'failed',
-          error_message: lastError || 'Unknown error',
-          phone_attempted: internationalPhone(`+${toMetaPhone(attemptedPhone)}`),
-          template_params: recipient.params,
-        })
-        .eq('id', recipient.recipientRowId);
-    }
+    if (sentMessageId) sentCount++;
+    await db.from('broadcast_recipients').update({
+      ...(sentMessageId ? {
+        status: 'sent',
+        sent_at: new Date().toISOString(),
+        whatsapp_message_id: sentMessageId,
+        error_message: null,
+      } : {
+        status: 'failed',
+        error_message: lastError || 'Unknown error',
+      }),
+      dispatch_started_at: null,
+      phone_attempted: internationalPhone(`+${toMetaPhone(attemptedPhone)}`),
+      template_params: recipient.params,
+    }).eq('id', recipient.recipientRowId).eq('attempt_count', recipient.attemptCount)
+      .eq('status', 'pending');
   }
 
+  try {
+    const throughput = plan.planned.length ? await getPhoneNumberThroughput({
+      phoneNumberId: plan.phoneNumberId,
+      accessToken: plan.accessToken,
+    }) : null;
+    const { messagesPerSecond, intervalMs } = getSendPacing(
+      throughput?.level, plan.connectionType === 'coexistence', plan.sendMps,
+    );
+    const workers = Math.min(plan.planned.length, MAX_IN_FLIGHT, messagesPerSecond * 2);
+    log.info('fan-out started', {
+      broadcast: plan.broadcastId,
+      recipients: plan.planned.length,
+      throughputLevel: throughput?.level,
+      messagesPerSecond,
+      workers,
+    });
+
+    const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
+      while (!superseded && nextRecipient < plan.planned.length) {
+        await deliverRecipient(plan.planned[nextRecipient++], intervalMs);
+      }
+    }));
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   } finally {
     // Terminal status only — counts are trigger-owned (see the note
     // above). If nothing sent, the broadcast failed outright; a partial
@@ -1362,7 +1372,7 @@ export async function deliverBroadcast(
       if (superseded) {
         log.info('fan-out superseded', { broadcast: plan.broadcastId, sent: sentCount });
       } else {
-        await finalizeBroadcastStatus(db, plan.broadcastId, sentCount, plan.isRetry);
+        await finalizeBroadcastStatus(db, plan.broadcastId, sentCount, plan.isRetry, plan.runStartedAt);
         log.info('fan-out finished', {
           broadcast: plan.broadcastId,
           sent: sentCount,
@@ -1392,7 +1402,8 @@ export async function finalizeBroadcastStatus(
   db: SupabaseClient,
   broadcastId: string,
   sentThisRun: number,
-  consultStoredCount = false
+  consultStoredCount = false,
+  runStartedAt?: string | null,
 ): Promise<void> {
   let succeeded = sentThisRun > 0;
   if (consultStoredCount || sentThisRun === 0) {
@@ -1404,11 +1415,18 @@ export async function finalizeBroadcastStatus(
     succeeded = (counts?.sent_count ?? sentThisRun) > 0;
   }
 
-  await db
+  let update = db
     .from('broadcasts')
     .update({
       status: succeeded ? 'sent' : 'failed',
       updated_at: new Date().toISOString(),
     })
     .eq('id', broadcastId);
+  if (runStartedAt !== undefined) {
+    update = update.eq('status', 'sending');
+    update = runStartedAt === null
+      ? update.is('started_at', null)
+      : update.eq('started_at', runStartedAt);
+  }
+  await update;
 }
