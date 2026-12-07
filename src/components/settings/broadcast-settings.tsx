@@ -10,8 +10,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { useAuth } from '@/hooks/use-auth';
-import { createClient } from '@/lib/supabase/client';
-import { DEFAULT_BROADCAST_SEND_MPS, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
+import {
+  DEFAULT_BROADCAST_SEND_MPS,
+  type BroadcastSpeedLimit,
+  type BroadcastSpeedSettings,
+} from '@/lib/whatsapp/broadcast-limits';
 import { SettingsPanelHead } from './settings-panel-head';
 
 export function BroadcastSettings() {
@@ -24,7 +27,7 @@ export function BroadcastSettings() {
       <Card>
         <CardContent>
           {accountId && !profileLoading ? (
-            <SendSpeedForm key={accountId} accountId={accountId} canEdit={canEditSettings} />
+            <SendSpeedForm key={accountId} canEdit={canEditSettings} />
           ) : profileLoading ? (
             <SendSpeedLoading label={t('broadcasts.loading')} />
           ) : (
@@ -45,33 +48,33 @@ function SendSpeedLoading({ label }: { label: string }) {
   );
 }
 
-function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boolean }) {
+function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
   const t = useTranslations('Settings.broadcasts');
-  const [saved, setSaved] = useState<string | null>(null);
+  const [settings, setSettings] = useState<BroadcastSpeedSettings | null>(null);
   const [draft, setDraft] = useState('');
   const [load, setLoad] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<'saved' | 'saveFailed' | null>(null);
+  const [feedback, setFeedback] = useState<'saved' | 'saveFailed' | 'limitExceeded' | null>(null);
   const speedInput = useRef<HTMLInputElement>(null);
+  const saved = settings?.sendMps?.toString() ?? '';
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
-      const { data, error } = await createClient().from('accounts')
-        .select('broadcast_send_mps').eq('id', accountId)
-        .abortSignal(controller.signal).single();
-      if (controller.signal.aborted) return;
-      if (error) {
-        setLoadFailed(true);
-        return;
+      try {
+        const response = await fetch('/api/broadcasts/speed', { signal: controller.signal });
+        if (!response.ok) throw new Error('Could not load the broadcast speed');
+        const data: BroadcastSpeedSettings = await response.json();
+        if (controller.signal.aborted) return;
+        setSettings(data);
+        setDraft(data.sendMps?.toString() ?? '');
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true);
       }
-      const value = data.broadcast_send_mps?.toString() ?? '';
-      setSaved(value);
-      setDraft(value);
     })();
     return () => controller.abort();
-  }, [accountId, load]);
+  }, [load]);
 
   function changeDraft(value: string) {
     setDraft(value);
@@ -80,9 +83,13 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
 
   function stepSpeed(direction: 1 | -1) {
     const input = speedInput.current;
-    if (!input) return;
+    if (!input || !settings) return;
     if (draft === '') {
-      changeDraft(String(DEFAULT_BROADCAST_SEND_MPS));
+      changeDraft(String(Math.min(DEFAULT_BROADCAST_SEND_MPS, settings.maxMps)));
+      return;
+    }
+    if (direction === -1 && input.valueAsNumber > settings.maxMps) {
+      changeDraft(String(settings.maxMps));
       return;
     }
     input.stepUp(direction);
@@ -91,21 +98,28 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEdit || saved === null || saving || draft === saved) return;
+    if (!canEdit || !settings || saving || draft === saved) return;
     setSaving(true);
     setFeedback(null);
     try {
-      const { data, error } = await createClient().from('accounts')
-        .update({ broadcast_send_mps: draft === '' ? null : Number(draft) })
-        .eq('id', accountId).select('broadcast_send_mps').single();
-      if (error) {
-        setFeedback('saveFailed');
+      const response = await fetch('/api/broadcasts/speed', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sendMps: draft === '' ? null : Number(draft) }),
+      });
+      if (response.status === 422) {
+        const limit: BroadcastSpeedLimit = await response.json();
+        setSettings({ ...settings, ...limit });
+        setFeedback('limitExceeded');
         return;
       }
-      const value = data.broadcast_send_mps?.toString() ?? '';
-      setSaved(value);
-      setDraft(value);
+      if (!response.ok) throw new Error('Could not save the broadcast speed');
+      const data: BroadcastSpeedSettings = await response.json();
+      setSettings(data);
+      setDraft(data.sendMps?.toString() ?? '');
       setFeedback('saved');
+    } catch {
+      setFeedback('saveFailed');
     } finally {
       setSaving(false);
     }
@@ -123,11 +137,13 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
     );
   }
 
-  if (saved === null) return <SendSpeedLoading label={t('loading')} />;
+  if (!settings) return <SendSpeedLoading label={t('loading')} />;
 
+  const { maxMps, source } = settings;
   const automatic = draft === '';
   const speed = Number(draft);
   const readOnly = !canEdit || saving;
+  const aboveLimit = speed > maxMps && (draft === saved || feedback === 'limitExceeded');
 
   return (
     <form aria-labelledby="broadcast-speed-title" className="space-y-4" onSubmit={save}>
@@ -153,11 +169,12 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
               type="number"
               inputMode="numeric"
               min={1}
-              max={MAX_BROADCAST_SEND_MPS}
+              max={maxMps}
               step={1}
               value={draft}
               placeholder={t('automatic')}
-              aria-describedby="broadcast-send-mps-help"
+              aria-describedby={aboveLimit ? 'broadcast-send-mps-help broadcast-send-mps-error' : 'broadcast-send-mps-help'}
+              aria-invalid={aboveLimit || undefined}
               className="relative h-9 rounded-none border-x-0 px-1 text-center tabular-nums [appearance:textfield] focus-visible:z-10 pointer-coarse:h-12 pointer-coarse:text-base [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               readOnly={readOnly}
               onChange={(event) => changeDraft(event.target.value)}
@@ -168,7 +185,7 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
               size="icon"
               className="relative size-9 rounded-s-none border-input focus-visible:z-10 pointer-coarse:size-12"
               aria-label={t('increase')}
-              disabled={readOnly || speed >= MAX_BROADCAST_SEND_MPS}
+              disabled={readOnly || speed >= maxMps}
               onClick={() => stepSpeed(1)}
             >
               <Plus aria-hidden="true" />
@@ -187,8 +204,13 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
           )}
         </div>
         <p id="broadcast-send-mps-help" className="text-sm text-muted-foreground">
-          {t('help', { max: MAX_BROADCAST_SEND_MPS })}
+          {t(source === 'meta' ? 'help' : 'helpFallback', { max: maxMps })}
         </p>
+        {aboveLimit && (
+          <p id="broadcast-send-mps-error" role={feedback === 'limitExceeded' ? 'alert' : undefined} className="text-sm text-destructive">
+            {t('limitExceeded', { max: maxMps })}
+          </p>
+        )}
       </div>
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-3">
@@ -198,7 +220,7 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
           {feedback === 'saveFailed' ? (
             <p role="alert" className="text-sm text-destructive">{t('saveFailed')}</p>
           ) : (
-            <p role="status" className="text-sm text-muted-foreground">{feedback && t(feedback)}</p>
+            <p role="status" className="text-sm text-muted-foreground">{feedback === 'saved' && t('saved')}</p>
           )}
         </div>
       ) : (

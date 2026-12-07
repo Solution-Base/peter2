@@ -65,18 +65,35 @@ export const MAX_BROADCAST_SEND_MPS = 1_000;
 export const DEFAULT_BROADCAST_SEND_MPS = 20;
 const MILLISECONDS_PER_SECOND = 1_000;
 
+export interface BroadcastSpeedLimit {
+  maxMps: number;
+  source: 'meta' | 'default';
+}
+
+export interface BroadcastSpeedSettings extends BroadcastSpeedLimit {
+  sendMps: number | null;
+}
+
 /** Meta's throughput is shared by inbound and outbound traffic on the number. */
+export function getBroadcastSpeedLimit(
+  throughputLevel: MetaThroughputLevel | null | undefined,
+  isCoexistence = false,
+): BroadcastSpeedLimit {
+  if (isCoexistence) return { maxMps: DEFAULT_BROADCAST_SEND_MPS, source: 'meta' };
+  if (throughputLevel === 'HIGH') return { maxMps: MAX_BROADCAST_SEND_MPS, source: 'meta' };
+  if (throughputLevel === 'STANDARD') return { maxMps: 80, source: 'meta' };
+  return { maxMps: DEFAULT_BROADCAST_SEND_MPS, source: 'default' };
+}
+
 export function getSendPacing(
   throughputLevel: MetaThroughputLevel | null | undefined,
   isCoexistence = false,
   configuredMps?: number | null,
 ): { messagesPerSecond: number; intervalMs: number } {
-  const metaMps = isCoexistence ? DEFAULT_BROADCAST_SEND_MPS :
-    throughputLevel === 'HIGH' ? MAX_BROADCAST_SEND_MPS :
-    throughputLevel === 'STANDARD' ? 80 : DEFAULT_BROADCAST_SEND_MPS;
+  const { maxMps } = getBroadcastSpeedLimit(throughputLevel, isCoexistence);
   const messagesPerSecond = configuredMps == null
-    ? metaMps
-    : Math.min(configuredMps, metaMps);
+    ? maxMps
+    : Math.min(configuredMps, maxMps);
   return {
     messagesPerSecond,
     intervalMs: MILLISECONDS_PER_SECOND / messagesPerSecond,
