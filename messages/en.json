@@ -1967,7 +1967,7 @@
     },
     "broadcasts": {
       "title": "Broadcasts",
-      "sendSpeed": "Send speed",
+      "sendSpeed": "Broadcast Speed",
       "description": "Set the default speed for new WhatsApp broadcast runs, including retries.",
       "messagesPerSecond": "Messages per second",
       "automatic": "Automatic",
@@ -1976,13 +1976,13 @@
       "useAutomatic": "Use automatic",
       "help": "Enter a whole number from 1 to {max, number}, or use Automatic. WhatsApp’s limit still applies.",
       "adminOnly": "Only workspace admins can change this setting.",
-      "loading": "Loading send speed",
-      "loadFailed": "Could not load the send speed.",
+      "loading": "Loading broadcast speed",
+      "loadFailed": "Could not load the broadcast speed.",
       "retry": "Try again",
-      "save": "Save send speed",
+      "save": "Save broadcast speed",
       "saving": "Saving…",
-      "saved": "Send speed saved.",
-      "saveFailed": "Could not save the send speed. Try again."
+      "saved": "Broadcast speed saved.",
+      "saveFailed": "Could not save the broadcast speed. Try again."
     },
     "deals": {
       "title": "Deals & currency",

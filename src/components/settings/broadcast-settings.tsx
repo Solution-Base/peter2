@@ -137,7 +137,7 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
       <div className="grid gap-2">
         <Label htmlFor="broadcast-send-mps">{t('messagesPerSecond')}</Label>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex w-48 max-w-full items-stretch">
+          <div className="flex w-38 max-w-full items-stretch pointer-coarse:w-46">
             <Button
               type="button"
               variant="outline"

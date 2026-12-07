@@ -1967,7 +1967,7 @@
     },
     "broadcasts": {
       "title": "Siaran",
-      "sendSpeed": "Kecepatan pengiriman",
+      "sendSpeed": "Kecepatan siaran",
       "description": "Atur kecepatan standar untuk pengiriman siaran WhatsApp baru, termasuk pengiriman ulang.",
       "messagesPerSecond": "Pesan per detik",
       "automatic": "Otomatis",
@@ -1976,13 +1976,13 @@
       "useAutomatic": "Gunakan mode otomatis",
       "help": "Masukkan bilangan bulat dari 1 hingga {max, number}, atau gunakan mode Otomatis. Batas WhatsApp tetap berlaku.",
       "adminOnly": "Hanya admin ruang kerja yang dapat mengubah pengaturan ini.",
-      "loading": "Memuat kecepatan pengiriman",
-      "loadFailed": "Kecepatan pengiriman tidak dapat dimuat.",
+      "loading": "Memuat kecepatan siaran",
+      "loadFailed": "Kecepatan siaran tidak dapat dimuat.",
       "retry": "Coba lagi",
-      "save": "Simpan kecepatan pengiriman",
+      "save": "Simpan kecepatan siaran",
       "saving": "Menyimpan…",
-      "saved": "Kecepatan pengiriman disimpan.",
-      "saveFailed": "Kecepatan pengiriman tidak dapat disimpan. Coba lagi."
+      "saved": "Kecepatan siaran disimpan.",
+      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi."
     },
     "deals": {
       "title": "Deal & mata uang",
