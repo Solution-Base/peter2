@@ -59,8 +59,6 @@ export const DELIVERY_WRITE_RESERVE_MS = 10_000;
 export const DELIVER_BUDGET_MS =
   ROUTE_MAX_DURATION_SECONDS * 1000 - DELIVERY_WRITE_RESERVE_MS;
 
-export type MetaThroughputLevel = string;
-
 export const MAX_BROADCAST_SEND_MPS = 1_000;
 export const DEFAULT_BROADCAST_SEND_MPS = 20;
 const MILLISECONDS_PER_SECOND = 1_000;
@@ -76,7 +74,7 @@ export interface BroadcastSpeedSettings extends BroadcastSpeedLimit {
 
 /** Meta's throughput is shared by inbound and outbound traffic on the number. */
 export function getBroadcastSpeedLimit(
-  throughputLevel: MetaThroughputLevel | null | undefined,
+  throughputLevel: string | null | undefined,
   isCoexistence = false,
 ): BroadcastSpeedLimit {
   if (isCoexistence) return { maxMps: DEFAULT_BROADCAST_SEND_MPS, source: 'meta' };
@@ -86,7 +84,7 @@ export function getBroadcastSpeedLimit(
 }
 
 export function getSendPacing(
-  throughputLevel: MetaThroughputLevel | null | undefined,
+  throughputLevel: string | null | undefined,
   isCoexistence = false,
   configuredMps?: number | null,
 ): { messagesPerSecond: number; intervalMs: number } {
