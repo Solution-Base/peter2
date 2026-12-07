@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
+import { Minus, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { useAuth } from '@/hooks/use-auth';
 import { createClient } from '@/lib/supabase/client';
-import { MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
+import { DEFAULT_BROADCAST_SEND_MPS, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
 import { SettingsPanelHead } from './settings-panel-head';
 
 export function BroadcastSettings() {
@@ -55,6 +56,7 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<'saved' | 'saveFailed' | null>(null);
+  const speedInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +75,22 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
     })();
     return () => controller.abort();
   }, [accountId, load]);
+
+  function changeDraft(value: string) {
+    setDraft(value);
+    setFeedback(null);
+  }
+
+  function stepSpeed(direction: 1 | -1) {
+    const input = speedInput.current;
+    if (!input) return;
+    if (draft === '') {
+      changeDraft(String(DEFAULT_BROADCAST_SEND_MPS));
+      return;
+    }
+    input.stepUp(direction);
+    changeDraft(input.value);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -110,28 +128,67 @@ function SendSpeedForm({ accountId, canEdit }: { accountId: string; canEdit: boo
 
   if (saved === null) return <SendSpeedLoading label={t('loading')} />;
 
+  const automatic = draft === '';
+  const speed = Number(draft);
+  const readOnly = !canEdit || saving;
+
   return (
     <form aria-labelledby="broadcast-speed-title" className="space-y-4" onSubmit={save}>
       <div className="grid gap-2">
         <Label htmlFor="broadcast-send-mps">{t('messagesPerSecond')}</Label>
-        <Input
-          id="broadcast-send-mps"
-          name="broadcast_send_mps"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={MAX_BROADCAST_SEND_MPS}
-          step={1}
-          value={draft}
-          placeholder={t('automatic')}
-          aria-describedby="broadcast-send-mps-help"
-          className="h-12 sm:max-w-xs md:h-9"
-          readOnly={!canEdit || saving}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setFeedback(null);
-          }}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-48 max-w-full items-stretch">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="relative size-9 rounded-e-none border-input focus-visible:z-10 pointer-coarse:size-12"
+              aria-label={t('decrease')}
+              disabled={readOnly || automatic || speed <= 1}
+              onClick={() => stepSpeed(-1)}
+            >
+              <Minus aria-hidden="true" />
+            </Button>
+            <Input
+              ref={speedInput}
+              id="broadcast-send-mps"
+              name="broadcast_send_mps"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MAX_BROADCAST_SEND_MPS}
+              step={1}
+              value={draft}
+              placeholder={t('automatic')}
+              aria-describedby="broadcast-send-mps-help"
+              className="relative h-9 rounded-none border-x-0 px-1 text-center tabular-nums [appearance:textfield] focus-visible:z-10 pointer-coarse:h-12 pointer-coarse:text-base [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              readOnly={readOnly}
+              onChange={(event) => changeDraft(event.target.value)}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="relative size-9 rounded-s-none border-input focus-visible:z-10 pointer-coarse:size-12"
+              aria-label={t('increase')}
+              disabled={readOnly || speed >= MAX_BROADCAST_SEND_MPS}
+              onClick={() => stepSpeed(1)}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+          </div>
+          {canEdit && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="min-h-9 pointer-coarse:min-h-12"
+              disabled={saving || automatic}
+              onClick={() => changeDraft('')}
+            >
+              {t('useAutomatic')}
+            </Button>
+          )}
+        </div>
         <p id="broadcast-send-mps-help" className="text-sm text-muted-foreground">
           {t('help', { max: MAX_BROADCAST_SEND_MPS })}
         </p>

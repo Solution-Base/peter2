@@ -62,7 +62,7 @@ export const DELIVER_BUDGET_MS =
 export type MetaThroughputLevel = string;
 
 export const MAX_BROADCAST_SEND_MPS = 1_000;
-const DEFAULT_BROADCAST_SEND_MPS = 20;
+export const DEFAULT_BROADCAST_SEND_MPS = 20;
 const MILLISECONDS_PER_SECOND = 1_000;
 
 /** Meta's throughput is shared by inbound and outbound traffic on the number. */
