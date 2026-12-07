@@ -20,15 +20,32 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Prefer current stable, secure, compatible dependencies. Avoid unrelated upgrades or migrations.
 - Address root causes rather than hiding symptoms.
 
+## Mandatory Planning and Approval
+
+Always investigate, plan, and obtain explicit user approval before implementation, regardless of task size, complexity, or risk.
+
+- Understand the request, inspect the relevant implementation, and identify affected functionality, dependencies, risks, and edge cases.
+- Present a concrete implementation plan, including proposed changes, important decisions, and verification steps.
+- When multiple tasks are requested, present a consolidated plan with the proposed execution order.
+- Wait for explicit user approval before implementing any changes.
+- Never assume approval from the initial request, task simplicity, previous approvals, or upstream skill instructions.
+- Do not modify files, install dependencies, change configurations, alter databases, commit, push, or deploy before approval.
+- Present planning documents in the conversation before approval instead of writing them to the repository, even when upstream skills prescribe saving them to files.
+- After approval, execute the approved plan sequentially using the primary agent.
+- If the plan requires material changes or additional scope, present the revised plan and obtain approval before proceeding.
+- Read-only investigation, research, and inspection are permitted before approval.
+
+This requirement applies to every implementation task without exception and takes precedence over upstream skill workflows that permit immediate implementation.
+
 ## Automatic Skill Orchestration
 
 Automatically discover, invoke, and follow relevant installed skills and plugins without waiting for explicit invocation.
 
 Identify the current agent environment and available capabilities. Use maintained upstream instructions instead of duplicating their workflows here.
 
-Select the smallest complementary set of skills appropriate to the task. Avoid redundant reviews, conflicting instructions, unnecessary context consumption, and repeated approval requests.
+Select the smallest complementary set of skills appropriate to the task. Avoid redundant reviews, conflicting instructions, and unnecessary context consumption.
 
-Respect mandatory skill gates, project constraints, permissions, and runtime requirements. Use quick-task paths for small, clear changes.
+Respect mandatory skill gates, project constraints, permissions, runtime requirements, and the mandatory planning and approval process.
 
 Determine task complexity and risk after inspecting the relevant implementation and its dependencies, not from the apparent simplicity of the request. Escalate to deeper analysis and additional relevant skills whenever hidden complexity, uncertainty, or risk is discovered. Eliminate redundant work without compromising thoroughness, correctness, security, reliability, design quality, or verification.
 
@@ -38,7 +55,7 @@ All work must be performed sequentially by the primary agent.
 
 - Never spawn, delegate to, or invoke subagents, background agents, parallel agents, or independent AI reviewers, even sequentially.
 - Do not use Superpowers' subagent-driven-development or dispatching-parallel-agents workflows.
-- Use Superpowers' executing-plans workflow for inline implementation when applicable.
+- Use Superpowers' executing-plans workflow for inline implementation after explicit user approval when applicable.
 - Perform all research, planning, design, implementation, debugging, code review, testing, and verification directly.
 - When an upstream skill requires subagents, use its supported single-agent alternative. If none exists, do not invoke that workflow; perform the permitted work directly and report the limitation.
 - Do not bypass this restriction through plugins, external AI agents, or nested agent sessions.
@@ -115,7 +132,7 @@ Before meaningful frontend implementation, understand the user, their goals, tas
 - Evaluate alternative structures for substantial features.
 - Select appropriate interaction patterns, input types, validation, feedback, and progressive disclosure.
 - Consider loading, empty, error, success, offline, disabled, and permission-restricted states.
-- Make independent, reversible design decisions within scope without unnecessary approval requests.
+- Exercise independent design judgment within the approved plan.
 - Preserve established visual identity and reuse existing design patterns.
 - Prioritize task efficiency, accessibility, responsiveness, and meaningful information density.
 - Avoid generic AI aesthetics, unnecessary cards, decorative gradients, excessive whitespace, and purposeless animations.
