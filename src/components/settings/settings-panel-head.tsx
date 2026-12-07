@@ -9,11 +9,13 @@ import { cn } from '@/lib/utils';
  */
 export function SettingsPanelHead({
   title,
+  titleId,
   description,
   action,
   className,
 }: {
   title: string;
+  titleId?: string;
   description?: ReactNode;
   action?: ReactNode;
   className?: string;
@@ -26,7 +28,7 @@ export function SettingsPanelHead({
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-lg font-semibold tracking-tight text-foreground">
+        <h2 id={titleId} className="text-lg font-semibold tracking-tight text-foreground">
           {title}
         </h2>
         {description ? (

@@ -1851,7 +1851,7 @@
       "security": "로그인 & 보안",
       "appearance": "화면 설정",
       "whatsapp": "WhatsApp",
-      "broadcasts": "브로드캐스트",
+      "broadcasts": "브로드캐스트 발송 속도",
       "templates": "템플릿",
       "quick-replies": "빠른 답장",
       "fields": "필드 & 태그",
@@ -1966,9 +1966,6 @@
       "networkError": "서버에 연결할 수 없습니다"
     },
     "broadcasts": {
-      "title": "브로드캐스트",
-      "sendSpeed": "브로드캐스트 발송 속도",
-      "description": "재시도를 포함한 새 WhatsApp 브로드캐스트 발송의 기본 속도를 설정합니다.",
       "messagesPerSecond": "초당 메시지 수",
       "automatic": "자동",
       "decrease": "발송 속도 낮추기",

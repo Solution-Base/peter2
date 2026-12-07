@@ -1851,7 +1851,7 @@
       "security": "Login & keamanan",
       "appearance": "Tampilan",
       "whatsapp": "WhatsApp",
-      "broadcasts": "Siaran",
+      "broadcasts": "Kecepatan siaran",
       "templates": "Template",
       "quick-replies": "Balasan cepat",
       "fields": "Kolom & tag",
@@ -1966,9 +1966,6 @@
       "networkError": "Tidak dapat menghubungi server"
     },
     "broadcasts": {
-      "title": "Siaran",
-      "sendSpeed": "Kecepatan siaran",
-      "description": "Atur kecepatan standar untuk pengiriman siaran WhatsApp baru, termasuk pengiriman ulang.",
       "messagesPerSecond": "Pesan per detik",
       "automatic": "Otomatis",
       "decrease": "Kurangi kecepatan pengiriman",

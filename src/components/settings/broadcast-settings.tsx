@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Minus, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/dashboard/skeleton';
@@ -16,22 +16,19 @@ import { SettingsPanelHead } from './settings-panel-head';
 
 export function BroadcastSettings() {
   const { accountId, canEditSettings, profileLoading } = useAuth();
-  const t = useTranslations('Settings.broadcasts');
+  const t = useTranslations('Settings');
 
   return (
     <section className="max-w-2xl">
-      <SettingsPanelHead title={t('title')} description={t('description')} />
+      <SettingsPanelHead title={t('sections.broadcasts')} titleId="broadcast-speed-title" />
       <Card>
-        <CardHeader>
-          <CardTitle id="broadcast-speed-title">{t('sendSpeed')}</CardTitle>
-        </CardHeader>
         <CardContent>
           {accountId && !profileLoading ? (
             <SendSpeedForm key={accountId} accountId={accountId} canEdit={canEditSettings} />
           ) : profileLoading ? (
-            <SendSpeedLoading label={t('loading')} />
+            <SendSpeedLoading label={t('broadcasts.loading')} />
           ) : (
-            <p role="alert" className="text-sm text-destructive">{t('loadFailed')}</p>
+            <p role="alert" className="text-sm text-destructive">{t('broadcasts.loadFailed')}</p>
           )}
         </CardContent>
       </Card>

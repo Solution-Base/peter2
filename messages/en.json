@@ -1851,7 +1851,7 @@
       "security": "Login & security",
       "appearance": "Appearance",
       "whatsapp": "WhatsApp",
-      "broadcasts": "Broadcasts",
+      "broadcasts": "Broadcast Speed",
       "templates": "Templates",
       "quick-replies": "Quick replies",
       "fields": "Fields & tags",
@@ -1966,9 +1966,6 @@
       "networkError": "Could not reach the server"
     },
     "broadcasts": {
-      "title": "Broadcasts",
-      "sendSpeed": "Broadcast Speed",
-      "description": "Set the default speed for new WhatsApp broadcast runs, including retries.",
       "messagesPerSecond": "Messages per second",
       "automatic": "Automatic",
       "decrease": "Decrease send speed",
