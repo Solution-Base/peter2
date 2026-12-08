@@ -265,4 +265,6 @@ Keep replies short, plain, and relevant.
 
 At completion, briefly report skills used, changes, important decisions, verification results, and remaining blockers.
 
+Always include a **Required user actions** section in the final report. Identify every remaining setup, configuration, credential, permission, migration, deployment, external-service, or other manual action necessary for the approved changes to work that the agent cannot perform. For each action, explain why user intervention is necessary, provide exact actionable steps (including relevant commands, file paths, settings, and prerequisites where applicable), and explain how to verify success. Use placeholders for secrets; never expose secret values. Distinguish required actions from optional recommendations. If no user action is required, explicitly state "No user action required." Do not silently omit incomplete setup or claim that unverified configuration is operational.
+
 Distinguish verified results from assumptions and follow the reporting requirements of invoked skills.
