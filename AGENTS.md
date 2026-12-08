@@ -37,6 +37,19 @@ Always investigate, plan, and obtain explicit user approval before implementatio
 
 This requirement applies to every implementation task without exception and takes precedence over upstream skill workflows that permit immediate implementation.
 
+## Mandatory UI/UX Design
+
+UI/UX design is mandatory for every task involving a user interface or user-facing interaction, regardless of task size, complexity, or whether it is described as a feature, bug fix, refactor, backend change, or minor adjustment. This includes new and existing screens, components, forms, navigation, dialogs, controls, layout, styling, copy, feedback, validation, loading and error states, and changes to user-facing behavior.
+
+- Before presenting the implementation plan, inspect the existing interface, relevant design context, user goals, and affected workflows. Perform UI/UX analysis and invoke the applicable installed design skills; do not merely consider or mention them.
+- Use the agent-specific product design workflow and Impeccable when available and applicable. If a required skill is unavailable or conflicts with the single-agent restriction, use a supported alternative or perform the design work directly and report the limitation. Missing tools never waive the design requirement.
+- Include the proposed UI/UX changes, design rationale, relevant interaction states, accessibility and responsive behavior, and verification approach in the plan submitted for explicit user approval. Keep the depth proportionate to the task; small changes may use a brief design assessment, but cannot skip it.
+- After approval, implement the approved design, reuse the existing design system, render and inspect the affected interface, exercise the relevant user interactions, and perform a UI/UX critique. Fix significant issues within the approved scope and recheck; obtain renewed approval for material changes.
+- Verify affected layouts, relevant viewport sizes and themes, accessibility, feedback, and interaction states as applicable. Use browser tools and screenshots where supported. If rendering or verification is blocked, report exactly what could not be verified; never claim visual verification without evidence.
+- Report the design skills used, design decisions, UI/UX verification results, and remaining limitations. Do not treat functional correctness or passing tests alone as sufficient UI/UX verification.
+
+This requirement does not mandate a redesign, creative assets, or a high-fidelity prototype for every task. Preserve the established visual identity and avoid unrelated changes. Purely internal changes with no user-interface or user-facing interaction impact do not require UI/UX design. The mandatory approval process and single-agent restriction remain in force.
+
 ## Automatic Skill Orchestration
 
 Automatically discover, invoke, and follow relevant installed skills and plugins without waiting for explicit invocation.
@@ -68,7 +81,7 @@ Maintain the same standards of thoroughness, correctness, security, reliability,
 | Skill / Tool | Automatic Usage |
 |---|---|
 | Superpowers | Brainstorming, planning, TDD, systematic debugging, code review, and completion verification. |
-| Impeccable | Meaningful UI/UX changes, information architecture, interaction design, visual refinement, accessibility, and design systems. |
+| Impeccable | Mandatory for tasks involving UI/UX when available and applicable; information architecture, interaction design, visual refinement, accessibility, and design systems. |
 | Modern Web Guidance | Consult first for applicable HTML, CSS, DOM, and client-side JavaScript tasks. Retrieve relevant guides before implementation. |
 | GStack | Substantial product decisions, design and architecture reviews, critical code review, and QA. |
 | Context7 | Current, version-compatible framework, library, SDK, and API documentation. |
@@ -92,7 +105,7 @@ Detect the current agent environment through actual runtime capabilities and ins
 
 ### Codex
 
-- Automatically consider OpenAI Product Design for meaningful design decisions, UX research, product-flow audits, substantial new interfaces, redesigns, visual exploration, and prototyping.
+- Automatically invoke OpenAI Product Design for tasks involving UI/UX when available and compatible with the single-agent restriction. Scale UX research, product-flow analysis, design exploration, and prototyping to the task.
 - Use OpenAI Creative Production for brand identity, art direction, marketing websites, visual concepts, imagery, illustrations, campaigns, and creative assets.
 - Combine Product Design and Creative Production when both UX and creative direction matter.
 - Use native ImageGen when available and relevant.
@@ -101,8 +114,8 @@ Detect the current agent environment through actual runtime capabilities and ins
 
 ### Claude Code
 
-- Use Anthropic Design for UX research, information architecture, design critique, accessibility, UX writing, and design systems.
-- Use Anthropic Frontend Design for visual craftsmanship and frontend implementation.
+- Automatically invoke Anthropic Design for tasks involving UI/UX when available and compatible with the single-agent restriction; scale UX research, information architecture, design critique, accessibility, UX writing, and design-system work to the task.
+- Use Anthropic Frontend Design for every UI implementation task when available and applicable, including minor interface changes.
 - Consider both Design and Frontend Design together for substantial user-facing work.
 - Use Claude Design for visual exploration and prototyping when available.
 - Use Anthropic Marketing for relevant campaigns and marketing creative.
@@ -125,7 +138,7 @@ Creative production and visual prototyping are conditional, not mandatory for ro
 
 Treat UI/UX quality as part of functional correctness.
 
-Before meaningful frontend implementation, understand the user, their goals, task frequency, complete workflow, existing functionality, business rules, permissions, and edge cases.
+Before planning any task involving UI/UX, understand the user, their goals, task frequency, affected workflow, existing functionality, business rules, permissions, and edge cases. Apply the Mandatory UI/UX Design requirements.
 
 - Design around user intentions rather than database fields.
 - Group related actions and separate configuration from recurring operations when appropriate.
@@ -230,9 +243,9 @@ Before claiming completion:
 1. Run relevant existing tests and add regression coverage where appropriate.
 2. Run applicable lint and build checks.
 3. Review the actual diff for correctness, security, unnecessary changes, duplication, and regressions.
-4. For meaningful UI changes, render the interface and inspect desktop/mobile screenshots and relevant themes.
+4. For every task involving UI/UX, follow the Mandatory UI/UX Design requirements, render the affected interface, and inspect relevant desktop/mobile screenshots and themes when supported.
 5. Exercise the actual user journey, including relevant edge cases, validation, permissions, and failure states.
-6. Critique the rendered interface using appropriate design skills, fix significant issues within scope, and recheck.
+6. For every task involving UI/UX, critique the rendered interface using appropriate design skills, fix significant issues within the approved scope, and recheck; report any verification blockers.
 7. Inspect relevant browser console errors and failed requests.
 8. Verify frontend/backend integration, affected API contracts, account isolation, database integrity, and migration safety when relevant.
 9. Perform focused security review and performance measurement when relevant.
