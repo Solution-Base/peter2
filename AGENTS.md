@@ -31,7 +31,7 @@ Always investigate, plan, and obtain explicit user approval before implementatio
 - Never assume approval from the initial request, task simplicity, previous approvals, or upstream skill instructions.
 - Do not modify files, install dependencies, change configurations, alter databases, commit, push, or deploy before approval.
 - Present planning documents in the conversation before approval instead of writing them to the repository, even when upstream skills prescribe saving them to files.
-- After approval, execute the approved plan sequentially using the primary agent.
+- After approval, execute the approved plan sequentially using the primary agent. Approval authorizes committing and pushing the approved changes to `origin/dev` without separate confirmation, unless the user explicitly instructs otherwise.
 - If the plan requires material changes or additional scope, present the revised plan and obtain approval before proceeding.
 - Read-only investigation, research, and inspection are permitted before approval.
 
@@ -247,7 +247,10 @@ If a required skill, runtime, browser, dependency, or environment is unavailable
 
 ## Git
 
-- Commit and push directly to dev when authorized.
+- Always commit and immediately push each completed and verified feature or fix directly to `origin/dev`, unless the user explicitly instructs otherwise. Do not wait for another confirmation or until all other tasks are complete.
+- Push any remaining completed and verified commits before ending the session or reporting completion. A local commit alone is not completion.
+- Verify that each pushed commit is present on the remote `dev` branch. If pushing fails, investigate and resolve safe, in-scope causes, then retry. If blocked by permissions, conflicts, network restrictions, or platform limitations, report the exact blocker and unpushed commits; never claim a push succeeded without verification.
+- Never force-push, bypass branch protections, commit unrelated user changes, or deploy to production without authorization.
 - Do not create or use other branches or worktrees unless instructed.
 - Respect platform-required isolation and existing user changes.
 - Use one commit per feature or fix.
