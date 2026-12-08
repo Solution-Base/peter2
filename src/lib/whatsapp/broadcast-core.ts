@@ -26,7 +26,12 @@ import { isHeaderMediaKind, type HeaderMediaKind } from '@/lib/media-specs';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   DELIVER_BUDGET_MS,
+  DISPATCH_STALE_MS,
   getSendPacing,
+  MAX_IN_FLIGHT,
+  META_SEND_TIMEOUT_MS,
+  STOP_CHECK_INTERVAL_MS,
+  STOP_DRAIN_POLL_INTERVAL_MS,
 } from '@/lib/whatsapp/broadcast-limits';
 import {
   toMetaPhone,
@@ -1092,10 +1097,6 @@ export async function planBroadcastStart(
   }
 }
 
-const STOP_CHECK_INTERVAL_MS = 2_000;
-const MAX_IN_FLIGHT = 80;
-const META_SEND_TIMEOUT_MS = 10_000;
-const DISPATCH_STALE_MS = 60_000;
 const SEND_WINDOW_ELAPSED = 'Send window elapsed — retry again';
 
 /** True once something other than a running fan-out moved the broadcast off 'sending'. */
@@ -1161,7 +1162,7 @@ export async function stopBroadcast(
     if (Date.now() >= drainDeadline) {
       throw new BroadcastError('conflict', 'Some messages are still sending. Try stopping again shortly.', 409);
     }
-    await sleep(250);
+    await sleep(STOP_DRAIN_POLL_INTERVAL_MS);
   }
   await finalizeBroadcastStatus(db, broadcastId, 0, true, broadcast.started_at);
 }
