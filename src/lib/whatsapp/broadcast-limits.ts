@@ -66,7 +66,8 @@ export const STOP_CHECK_INTERVAL_MS = 2_000;
 export const STOP_DRAIN_POLL_INTERVAL_MS = 250;
 
 export const MAX_BROADCAST_SEND_MPS = 1_000;
-export const DEFAULT_BROADCAST_SEND_MPS = 20;
+export const DEFAULT_BROADCAST_SEND_MPS = 2;
+const CONSERVATIVE_BROADCAST_MAX_MPS = 20;
 const MILLISECONDS_PER_SECOND = 1_000;
 
 export interface BroadcastSpeedLimit {
@@ -75,7 +76,7 @@ export interface BroadcastSpeedLimit {
 }
 
 export interface BroadcastSpeedSettings extends BroadcastSpeedLimit {
-  sendMps: number | null;
+  sendMps: number;
 }
 
 /** Meta's throughput is shared by inbound and outbound traffic on the number. */
@@ -83,10 +84,10 @@ export function getBroadcastSpeedLimit(
   throughputLevel: string | null | undefined,
   isCoexistence = false,
 ): BroadcastSpeedLimit {
-  if (isCoexistence) return { maxMps: DEFAULT_BROADCAST_SEND_MPS, source: 'meta' };
+  if (isCoexistence) return { maxMps: CONSERVATIVE_BROADCAST_MAX_MPS, source: 'meta' };
   if (throughputLevel === 'HIGH') return { maxMps: MAX_BROADCAST_SEND_MPS, source: 'meta' };
   if (throughputLevel === 'STANDARD') return { maxMps: 80, source: 'meta' };
-  return { maxMps: DEFAULT_BROADCAST_SEND_MPS, source: 'default' };
+  return { maxMps: CONSERVATIVE_BROADCAST_MAX_MPS, source: 'default' };
 }
 
 export function getSendPacing(
@@ -95,16 +96,14 @@ export function getSendPacing(
   configuredMps?: number | null,
 ): { messagesPerSecond: number; intervalMs: number } {
   const { maxMps } = getBroadcastSpeedLimit(throughputLevel, isCoexistence);
-  const messagesPerSecond = configuredMps == null
-    ? maxMps
-    : Math.min(configuredMps, maxMps);
+  const messagesPerSecond = Math.min(configuredMps ?? DEFAULT_BROADCAST_SEND_MPS, maxMps);
   return {
     messagesPerSecond,
     intervalMs: MILLISECONDS_PER_SECOND / messagesPerSecond,
   };
 }
 
-/** Ideal capacity at the fallback speed, used when Meta's audience limit is unknown. */
+/** Ideal capacity at the default speed, used when Meta's audience limit is unknown. */
 export function maxDeliverableRecipients(
   budgetMs: number = DELIVER_BUDGET_MS,
   intervalMs: number = MILLISECONDS_PER_SECOND / DEFAULT_BROADCAST_SEND_MPS,
@@ -150,7 +149,7 @@ export interface RecipientLimit {
  *
  * `tier` unknown (lookup failed, not yet checked, or a value Meta
  * documents nothing for) falls back to `maxDeliverableRecipients()` —
- * the estimate derived from the fallback send rate, since there's no live data to convert.
+ * the estimate derived from the default send rate, since there's no live data to convert.
  *
  * Note this is the account's rolling-24-hour ceiling across *every*
  * send, not a per-broadcast one — a broadcast smaller than this limit

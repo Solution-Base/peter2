@@ -1732,7 +1732,7 @@ describe('deliverBroadcast', () => {
       await vi.runAllTimersAsync();
       await result;
 
-      expect(at).toEqual([10_000, 10_050, 10_100, 10_150]);
+      expect(at).toEqual([10_000, 10_500, 11_000, 11_500]);
       expect(writes.filter((write) => write.table === 'broadcast_recipients' &&
         write.values.status === 'sent')).toHaveLength(4);
     } finally {
@@ -1741,7 +1741,7 @@ describe('deliverBroadcast', () => {
   });
 
   it.each([
-    ['STANDARD', false, null, 13],
+    ['STANDARD', false, null, 500],
     ['STANDARD', false, 4, 250],
     ['HIGH', true, 400, 50],
     ['HIGH', false, 400, 3],

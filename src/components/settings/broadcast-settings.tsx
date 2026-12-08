@@ -57,7 +57,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<'saved' | 'saveFailed' | 'limitExceeded' | null>(null);
   const speedInput = useRef<HTMLInputElement>(null);
-  const saved = settings?.sendMps?.toString() ?? '';
+  const saved = settings?.sendMps.toString() ?? '';
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,7 +68,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
         const data: BroadcastSpeedSettings = await response.json();
         if (controller.signal.aborted) return;
         setSettings(data);
-        setDraft(data.sendMps?.toString() ?? '');
+        setDraft(data.sendMps.toString());
       } catch {
         if (!controller.signal.aborted) setLoadFailed(true);
       }
@@ -98,14 +98,14 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canEdit || !settings || saving || draft === saved) return;
+    if (!canEdit || !settings || saving || draft === '' || draft === saved) return;
     setSaving(true);
     setFeedback(null);
     try {
       const response = await fetch('/api/broadcasts/speed', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sendMps: draft === '' ? null : Number(draft) }),
+        body: JSON.stringify({ sendMps: Number(draft) }),
       });
       if (response.status === 422) {
         const limit: BroadcastSpeedLimit = await response.json();
@@ -116,7 +116,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
       if (!response.ok) throw new Error('Could not save the broadcast speed');
       const data: BroadcastSpeedSettings = await response.json();
       setSettings(data);
-      setDraft(data.sendMps?.toString() ?? '');
+      setDraft(data.sendMps.toString());
       setFeedback('saved');
     } catch {
       setFeedback('saveFailed');
@@ -140,7 +140,6 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
   if (!settings) return <SendSpeedLoading label={t('loading')} />;
 
   const { maxMps, source } = settings;
-  const automatic = draft === '';
   const speed = Number(draft);
   const readOnly = !canEdit || saving;
   const aboveLimit = speed > maxMps && (draft === saved || feedback === 'limitExceeded');
@@ -157,7 +156,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
               size="icon"
               className="relative size-9 rounded-e-none border-input focus-visible:z-10 pointer-coarse:size-12"
               aria-label={t('decrease')}
-              disabled={readOnly || automatic || speed <= 1}
+              disabled={readOnly || speed <= 1}
               onClick={() => stepSpeed(-1)}
             >
               <Minus aria-hidden="true" />
@@ -172,7 +171,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
               max={maxMps}
               step={1}
               value={draft}
-              placeholder={t('automatic')}
+              required
               aria-describedby={aboveLimit ? 'broadcast-send-mps-help broadcast-send-mps-error' : 'broadcast-send-mps-help'}
               aria-invalid={aboveLimit || undefined}
               className="relative h-9 rounded-none border-x-0 px-1 text-center tabular-nums [appearance:textfield] focus-visible:z-10 pointer-coarse:h-12 pointer-coarse:text-base [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
@@ -191,17 +190,6 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
               <Plus aria-hidden="true" />
             </Button>
           </div>
-          {canEdit && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="min-h-9 pointer-coarse:min-h-12"
-              disabled={saving || automatic}
-              onClick={() => changeDraft('')}
-            >
-              {t('useAutomatic')}
-            </Button>
-          )}
         </div>
         <p id="broadcast-send-mps-help" className="text-sm text-muted-foreground">
           {t(source === 'meta' ? 'help' : 'helpFallback', { max: maxMps })}

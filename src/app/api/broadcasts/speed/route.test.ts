@@ -103,18 +103,21 @@ it('rejects a setting above the current limit without writing it', async () => {
   expect(updates).toEqual([]);
 });
 
-it('saves a valid speed or Automatic for the authenticated account', async () => {
+it('saves a valid speed for the authenticated account', async () => {
   const custom = await PATCH(request(80));
   expect(custom.status).toBe(200);
   expect(await custom.json()).toEqual({ sendMps: 80, maxMps: 80, source: 'meta' });
 
-  const automatic = await PATCH(request(null));
-  expect(automatic.status).toBe(200);
-  expect(await automatic.json()).toEqual({ sendMps: null, maxMps: 80, source: 'meta' });
-  expect(updates).toEqual([80, null]);
+  expect(updates).toEqual([80]);
 });
 
-it.each([undefined, '20', 1.5, 0, 1_001])('rejects invalid input %s before calling Meta', async (input) => {
+it('returns the default for a legacy account without a saved speed', async () => {
+  saved = null;
+
+  expect(await (await GET()).json()).toEqual({ sendMps: 2, maxMps: 80, source: 'meta' });
+});
+
+it.each([null, undefined, '', '20', 1.5, 0, 1_001])('rejects invalid input %s before calling Meta', async (input) => {
   expect((await PATCH(request(input))).status).toBe(400);
   expect(getPhoneNumberThroughput).not.toHaveBeenCalled();
   expect(updates).toEqual([]);

@@ -10,7 +10,7 @@ import {
   recipientLimitForTier,
 } from './broadcast-limits';
 
-const DEFAULT_RECIPIENT_LIMIT = Math.floor(DELIVER_BUDGET_MS / 50);
+const DEFAULT_RECIPIENT_LIMIT = Math.floor(DELIVER_BUDGET_MS / 500);
 
 // broadcast-limits.ts is the single source of truth for the send
 // pipeline's numbers, but two things stop it from being enforceable by
@@ -158,14 +158,13 @@ describe('recipientLimitForTier converts Meta live messaging-limit tier into a r
 });
 
 describe('getSendPacing', () => {
-  it.each([null, undefined, '', 'future-tier'])('uses a safe fallback for %s', (level) => {
-    expect(getSendPacing(level)).toEqual({ messagesPerSecond: 20, intervalMs: 50 });
-  });
-
-  it('uses live throughput automatically', () => {
-    expect(getSendPacing('STANDARD')).toEqual({ messagesPerSecond: 80, intervalMs: 12.5 });
-    expect(getSendPacing('HIGH')).toEqual({ messagesPerSecond: 1000, intervalMs: 1 });
-  });
+  it.each([null, undefined, '', 'future-tier', 'STANDARD', 'HIGH'])(
+    'defaults to 2 messages per second for %s',
+    (level) => {
+      expect(getSendPacing(level)).toEqual({ messagesPerSecond: 2, intervalMs: 500 });
+      expect(getSendPacing(level, true, null)).toEqual({ messagesPerSecond: 2, intervalMs: 500 });
+    },
+  );
 
   it('uses the lower of the custom speed and the available WhatsApp rate', () => {
     expect(getSendPacing('HIGH', false, 1)).toEqual({ messagesPerSecond: 1, intervalMs: 1000 });

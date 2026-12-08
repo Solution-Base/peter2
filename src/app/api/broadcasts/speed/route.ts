@@ -3,7 +3,7 @@ import {
   getCurrentAccount, requireRole, toErrorResponse, type AccountContext,
 } from '@/lib/auth/account';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
-import { getBroadcastSpeedLimit, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
+import { DEFAULT_BROADCAST_SEND_MPS, getBroadcastSpeedLimit, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import { getPhoneNumberThroughput } from '@/lib/whatsapp/meta-api';
 
@@ -39,7 +39,7 @@ export async function GET() {
       ctx.supabase.from('accounts').select('broadcast_send_mps').eq('id', ctx.accountId).single(),
     ]);
     if (error) throw error;
-    return NextResponse.json({ ...limit, sendMps: data.broadcast_send_mps }, {
+    return NextResponse.json({ ...limit, sendMps: data.broadcast_send_mps ?? DEFAULT_BROADCAST_SEND_MPS }, {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
@@ -55,13 +55,13 @@ export async function PATCH(request: Request) {
 
     const body: { sendMps?: unknown } | null = await request.json().catch(() => null);
     const sendMps = body?.sendMps;
-    if (sendMps !== null && (typeof sendMps !== 'number' || !Number.isInteger(sendMps) ||
-      sendMps < 1 || sendMps > MAX_BROADCAST_SEND_MPS)) {
+    if (typeof sendMps !== 'number' || !Number.isInteger(sendMps) ||
+      sendMps < 1 || sendMps > MAX_BROADCAST_SEND_MPS) {
       return NextResponse.json({ error: 'Invalid broadcast speed' }, { status: 400 });
     }
 
     const limit = await loadSpeedLimit(ctx);
-    if (sendMps !== null && sendMps > limit.maxMps) {
+    if (sendMps > limit.maxMps) {
       return NextResponse.json(limit, { status: 422 });
     }
 
