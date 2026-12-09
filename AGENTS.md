@@ -29,7 +29,7 @@ Always investigate, plan, and obtain explicit user approval before implementatio
 - When multiple tasks are requested, present a consolidated plan with the proposed execution order.
 - Wait for explicit user approval before implementing any changes.
 - Never assume approval from the initial request, task simplicity, previous approvals, or upstream skill instructions.
-- Do not modify files, install dependencies, change configurations, alter databases, commit, push, or deploy before approval.
+- Do not modify repository files, install dependencies, change configurations, alter databases, commit, push, or deploy before approval. The only exception to the file-modification restriction is temporary design artifacts outside the repository as permitted by Mandatory Visual Design Approval.
 - Present planning documents in the conversation before approval instead of writing them to the repository, even when upstream skills prescribe saving them to files.
 - After approval, execute the approved plan sequentially using the primary agent. Approval authorizes committing and pushing the approved changes to `origin/dev` without separate confirmation, unless the user explicitly instructs otherwise.
 - If the plan requires material changes or additional scope, present the revised plan and obtain approval before proceeding.
@@ -50,6 +50,23 @@ UI/UX design is mandatory for every task involving a user interface or user-faci
 - Report the design skills used, design decisions, UI/UX verification results, and remaining limitations. Do not treat functional correctness or passing tests alone as sufficient UI/UX verification.
 
 This requirement does not mandate a redesign, creative assets, or a high-fidelity prototype for every task. Preserve the established visual identity and avoid unrelated changes. Purely internal changes with no user-interface or user-facing interaction impact do not require UI/UX design. The mandatory approval process and single-agent restriction remain in force.
+
+### Mandatory Visual Design Approval
+
+Every task involving UI/UX must include a user-accessible visual proposal before implementation approval. Text descriptions alone are insufficient.
+
+- Present the proposed design together with the implementation plan and obtain explicit approval for both before implementation.
+- Use the simplest visual representation that adequately communicates the proposed design. Prefer annotated screenshots for small changes, rendered HTML/CSS mockups for interface changes, and interactive prototypes for complex workflows when necessary.
+- Reuse existing components, design tokens, typography, icons, layouts, and approved design context.
+- Create temporary design artifacts outside the repository when necessary before approval. This is permitted solely for design exploration and presentation; do not modify application files, dependencies, configurations, databases, or Git history before approval.
+- Use supported screenshot previews, private artifacts, or equivalent visual presentation capabilities appropriate to the current agent environment.
+- Default to one well-considered design proposal. Generate alternatives only when meaningful design uncertainty or user requirements justify them.
+- Present only affected screens, relevant viewport sizes, interaction states, and concise design rationale. Avoid redundant prototypes, screenshots, and repeated design work.
+- Verify that the user can access and inspect the proposal. If visual presentation is unavailable, report the blocker and use a supported alternative. Do not silently skip visual approval.
+- Treat the approved visual proposal as the implementation reference. Compare the rendered implementation against it during verification.
+- Obtain renewed approval before materially deviating from the approved design.
+
+Scale design fidelity and effort to the task while preserving design quality and mandatory approval. Do not use the approval process as justification for prematurely implementing production code.
 
 ## Automatic Skill Orchestration
 
