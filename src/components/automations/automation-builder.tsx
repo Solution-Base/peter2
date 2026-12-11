@@ -64,6 +64,7 @@ import { interactivePayloadPreviewText } from "@/lib/whatsapp/interactive"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
+import { automationEditPath } from "@/lib/app-routes"
 // ------------------------------------------------------------
 // Types (builder-local — mirror the flattened rows we POST)
 // ------------------------------------------------------------
@@ -705,7 +706,7 @@ export function AutomationBuilder({ initial }: { initial: BuilderInitial }) {
       }
       toast.success(isEditing ? t("toasts.saved") : t("toasts.created"))
       if (!isEditing && body?.automation?.id) {
-        router.replace(`/automations/${body.automation.id}/edit`)
+        router.replace(automationEditPath(body.automation.id))
       }
     } finally {
       setSaving(false)

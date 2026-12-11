@@ -10,7 +10,8 @@ import {
   useState,
   useTransition,
 } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
+import { IdParamPage } from '@/components/id-param-page';
 import { createClient } from '@/lib/supabase/client';
 import { Broadcast, BroadcastRecipient, RecipientStatus, Tag } from '@/types';
 import { Button } from '@/components/ui/button';
@@ -204,7 +205,14 @@ const POLL_INTERVAL_MS = 5000;
 const IDLE_POLL_INTERVAL_MS = 30000;
 
 export default function BroadcastDetailPage() {
-  const params = useParams();
+  return (
+    <IdParamPage fallback="/broadcasts">
+      {(id) => <BroadcastDetail broadcastId={id} />}
+    </IdParamPage>
+  );
+}
+
+function BroadcastDetail({ broadcastId }: { broadcastId: string }) {
   const router = useRouter();
   const t = useTranslations('Broadcasts.detail');
   const tStatus = useTranslations('Broadcasts.status');
@@ -214,7 +222,6 @@ export default function BroadcastDetailPage() {
   // Shared with the wizard's personalize step — same upload/URL
   // strings, same recommendation, so a retry prompt doesn't teach the
   // user a second vocabulary for the same choice.
-  const broadcastId = params.id as string;
   const canSend = useCan('send-messages');
 
   const [broadcast, setBroadcast] = useState<Broadcast | null>(null);

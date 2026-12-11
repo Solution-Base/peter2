@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import {
   ArrowLeft,
@@ -21,13 +21,17 @@ import type {
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "@/lib/automations/trigger-meta"
+import { IdParamPage } from "@/components/id-param-page"
 
-export default function AutomationLogsPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = use(params)
+export default function AutomationLogsPage() {
+  return (
+    <IdParamPage fallback="/automations">
+      {(id) => <AutomationLogs id={id} />}
+    </IdParamPage>
+  )
+}
+
+function AutomationLogs({ id }: { id: string }) {
   const router = useRouter()
   const t = useTranslations("Automations.logs")
 

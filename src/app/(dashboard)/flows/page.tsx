@@ -34,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
+import { flowPath } from "@/lib/app-routes";
 /**
  * Flows list page.
  *
@@ -145,7 +146,7 @@ export default function FlowsPage() {
       const json = (await res.json()) as { flow: FlowRow };
       setCreateOpen(false);
       setNewName("");
-      router.push(`/flows/${json.flow.id}`);
+      router.push(flowPath(json.flow.id));
     } catch (err) {
       console.error(err);
       toast.error(t("createError"));
@@ -168,7 +169,7 @@ export default function FlowsPage() {
       }
       const json = (await res.json()) as { flow: FlowRow };
       setCreateOpen(false);
-      router.push(`/flows/${json.flow.id}`);
+      router.push(flowPath(json.flow.id));
     } catch (err) {
       const msg = err instanceof Error ? err.message : t("cloneError");
       toast.error(msg);
@@ -235,7 +236,7 @@ export default function FlowsPage() {
             <FlowCard
               key={flow.id}
               flow={flow}
-              onEdit={() => router.push(`/flows/${flow.id}`)}
+              onEdit={() => router.push(flowPath(flow.id))}
               onDelete={() => handleDelete(flow)}
               t={t}
             />

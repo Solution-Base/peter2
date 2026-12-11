@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { LEGACY_ID_REDIRECTS } from "./src/lib/app-routes";
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
@@ -140,6 +141,14 @@ const nextConfig: NextConfig = {
    * they apply to every response regardless of which cache rule
    * matched.
    */
+  /**
+   * Old links to one broadcast, flow or automation (`/broadcasts/<id>`)
+   * open the page that now takes the id as `?id=`.
+   */
+  async redirects() {
+    return LEGACY_ID_REDIRECTS;
+  },
+
   async headers() {
     return [
       {

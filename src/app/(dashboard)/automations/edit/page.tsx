@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { useTranslations } from "next-intl"
@@ -12,13 +12,17 @@ import {
   type ServerStepNode,
 } from "@/components/automations/automation-builder"
 import type { AutomationTriggerType } from "@/types"
+import { IdParamPage } from "@/components/id-param-page"
 
-export default function EditAutomationPage({
-  params,
-}: {
-  params: Promise<{ id: string }>
-}) {
-  const { id } = use(params)
+export default function EditAutomationPage() {
+  return (
+    <IdParamPage fallback="/automations">
+      {(id) => <EditAutomation id={id} />}
+    </IdParamPage>
+  )
+}
+
+function EditAutomation({ id }: { id: string }) {
   const router = useRouter()
   const t = useTranslations("Automations.edit")
   const [initial, setInitial] = useState<BuilderInitial | null>(null)

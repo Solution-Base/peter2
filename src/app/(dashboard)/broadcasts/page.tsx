@@ -31,6 +31,7 @@ import {
   ScheduledCountdown,
 } from '@/components/broadcasts/broadcast-timing';
 
+import { broadcastPath } from '@/lib/app-routes';
 /**
  * Poll cadence while any broadcast is sending. Kept modest so we don't
  * beat on Supabase — the aggregate trigger in migration 003 keeps
@@ -125,7 +126,7 @@ export default function BroadcastsPage() {
   const [navigating, startNavigation] = useTransition();
   function openBroadcast(id: string) {
     setOpeningId(id);
-    startNavigation(() => router.push(`/broadcasts/${id}`));
+    startNavigation(() => router.push(broadcastPath(id)));
   }
   const [tags, setTags] = useState<Tag[]>([]);
   useEffect(() => {
@@ -372,7 +373,7 @@ export default function BroadcastsPage() {
                 return (
                   <li key={broadcast.id}>
                     <Link
-                      href={`/broadcasts/${broadcast.id}`}
+                      href={broadcastPath(broadcast.id)}
                       prefetch={false}
                       onNavigate={(event) => {
                         event.preventDefault();

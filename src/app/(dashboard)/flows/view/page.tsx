@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 
 import { FlowEditorShell } from "@/components/flows/flow-editor-shell";
 import type { FlowRow, FlowNodeRow } from "@/lib/flows/types";
+import { IdParamPage } from "@/components/id-param-page";
 
 /**
  * Flow editor shell.
@@ -23,8 +24,15 @@ import type { FlowRow, FlowNodeRow } from "@/lib/flows/types";
  * "Flow not found" state below.
  */
 export default function FlowEditorPage() {
+  return (
+    <IdParamPage fallback="/flows">
+      {(id) => <FlowEditor id={id} />}
+    </IdParamPage>
+  );
+}
+
+function FlowEditor({ id }: { id: string }) {
   const router = useRouter();
-  const params = useParams<{ id: string }>();
   const t = useTranslations("Flows.edit");
 
   const [flow, setFlow] = useState<FlowRow | null>(null);
@@ -33,11 +41,11 @@ export default function FlowEditorPage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!params.id) return;
+    if (!id) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/flows/${params.id}`);
+        const res = await fetch(`/api/flows/${id}`);
         if (res.status === 404) {
           if (!cancelled) setNotFound(true);
           return;
@@ -63,7 +71,7 @@ export default function FlowEditorPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [id]);
 
   if (loading) {
     return (

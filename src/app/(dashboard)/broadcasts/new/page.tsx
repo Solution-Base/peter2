@@ -26,6 +26,7 @@ import { BroadcastSavedError } from '@/lib/broadcasts/finish-broadcast';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
+import { broadcastPath } from '@/lib/app-routes';
 const steps = [
   { label: 'template', key: 'template' },
   { label: 'audience', key: 'audience' },
@@ -158,7 +159,7 @@ export default function NewBroadcastPage() {
           t('toastScheduled', { time: formatScheduledAt(scheduledAt) })
         );
       }
-      router.push(`/broadcasts/${broadcastId}`);
+      router.push(broadcastPath(broadcastId));
     } catch (err) {
       if (err instanceof BroadcastSavedError) {
         setSavedId(err.broadcastId);
@@ -184,7 +185,7 @@ export default function NewBroadcastPage() {
 
   async function openSaved() {
     await release();
-    router.push(`/broadcasts/${savedId}`);
+    if (savedId) router.push(broadcastPath(savedId));
   }
 
   async function handleLeave() {

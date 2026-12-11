@@ -44,6 +44,7 @@ import { AUTOMATION_TEMPLATES, type TemplateSlug } from "@/lib/automations/templ
 import { triggerMeta, formatRelative } from "@/lib/automations/trigger-meta"
 import { cn } from "@/lib/utils"
 
+import { automationEditPath, automationLogsPath } from "@/lib/app-routes"
 const TEMPLATE_ORDER: TemplateSlug[] = [
   "welcome_message",
   "out_of_office",
@@ -220,9 +221,9 @@ export default function AutomationsPage() {
               key={a.id}
               automation={a}
               onToggle={(next) => toggleActive(a, next)}
-              onEdit={() => router.push(`/automations/${a.id}/edit`)}
+              onEdit={() => router.push(automationEditPath(a.id))}
               onDuplicate={() => duplicate(a)}
-              onLogs={() => router.push(`/automations/${a.id}/logs`)}
+              onLogs={() => router.push(automationLogsPath(a.id))}
               onDelete={() => setPendingDelete(a)}
               t={t}
             />

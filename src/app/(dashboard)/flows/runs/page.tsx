@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
+import { IdParamPage } from "@/components/id-param-page";
 import {
   ArrowLeft,
   Loader2,
@@ -22,6 +23,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
+import { flowPath } from "@/lib/app-routes";
 /**
  * Run history viewer.
  *
@@ -96,8 +98,15 @@ const STATUS_META: Record<
 };
 
 export default function FlowRunsPage() {
+  return (
+    <IdParamPage fallback="/flows">
+      {(id) => <FlowRuns id={id} />}
+    </IdParamPage>
+  );
+}
+
+function FlowRuns({ id }: { id: string }) {
   const router = useRouter();
-  const params = useParams<{ id: string }>();
   const t = useTranslations("Flows.logs");
   const tEdit = useTranslations("Flows.edit");
 
@@ -109,11 +118,11 @@ export default function FlowRunsPage() {
   const [notFound, setNotFound] = useState(false);
 
   useEffect(() => {
-    if (!params.id) return;
+    if (!id) return;
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/flows/${params.id}/runs`);
+        const res = await fetch(`/api/flows/${id}/runs`);
         if (res.status === 404) {
           if (!cancelled) setNotFound(true);
           return;
@@ -141,7 +150,7 @@ export default function FlowRunsPage() {
     return () => {
       cancelled = true;
     };
-  }, [params.id]);
+  }, [id]);
 
   function toggle(runId: string) {
     setExpanded((prev) => {
@@ -178,7 +187,7 @@ export default function FlowRunsPage() {
     <div className="mx-auto max-w-4xl p-6">
       <button
         type="button"
-        onClick={() => router.push(`/flows/${flow.id}`)}
+        onClick={() => router.push(flowPath(flow.id))}
         className="mb-2 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-3 w-3" />

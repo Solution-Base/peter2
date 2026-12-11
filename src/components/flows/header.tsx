@@ -42,6 +42,7 @@ import {
   type BuilderState,
 } from "./flow-editor-state";
 
+import { flowRunsPath } from "@/lib/app-routes";
 export function EditorHeader() {
   const router = useRouter();
   const {
@@ -98,7 +99,7 @@ export function EditorHeader() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => router.push(`/flows/${flow.id}/runs`)}
+            onClick={() => router.push(flowRunsPath(flow.id))}
           >
             <History className="h-3.5 w-3.5" />
             Runs
