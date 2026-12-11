@@ -1875,6 +1875,7 @@
       "security": "Login & security",
       "appearance": "Appearance",
       "whatsapp": "WhatsApp",
+      "broadcasts": "Broadcast Speed",
       "templates": "Templates",
       "quick-replies": "Quick replies",
       "fields": "Fields & tags",
@@ -1987,6 +1988,22 @@
       "newKeyDesc": "Name it after the integration that will use it, and grant only the scopes it needs.",
       "done": "Done",
       "networkError": "Could not reach the server"
+    },
+    "broadcasts": {
+      "messagesPerSecond": "Messages per second",
+      "decrease": "Decrease send speed",
+      "increase": "Increase send speed",
+      "help": "Enter a whole number from 1 to {max, number} messages per second.",
+      "helpFallback": "WhatsApp’s speed limit is unavailable. Enter a whole number from 1 to {max, number} messages per second.",
+      "limitExceeded": "Choose {max, number} messages per second or less.",
+      "adminOnly": "Only workspace admins can change this setting.",
+      "loading": "Loading broadcast speed",
+      "loadFailed": "Could not load the broadcast speed.",
+      "retry": "Try again",
+      "save": "Save broadcast speed",
+      "saving": "Saving…",
+      "saved": "Broadcast speed saved.",
+      "saveFailed": "Could not save the broadcast speed. Try again."
     },
     "deals": {
       "title": "Deals & currency",

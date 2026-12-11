@@ -1875,6 +1875,7 @@
       "security": "Login & keamanan",
       "appearance": "Tampilan",
       "whatsapp": "WhatsApp",
+      "broadcasts": "Kecepatan siaran",
       "templates": "Template",
       "quick-replies": "Balasan cepat",
       "fields": "Kolom & tag",
@@ -1987,6 +1988,22 @@
       "newKeyDesc": "Beri nama sesuai integrasi yang akan memakainya, dan berikan hanya cakupan yang diperlukan.",
       "done": "Selesai",
       "networkError": "Tidak dapat menghubungi server"
+    },
+    "broadcasts": {
+      "messagesPerSecond": "Pesan per detik",
+      "decrease": "Kurangi kecepatan pengiriman",
+      "increase": "Tambah kecepatan pengiriman",
+      "help": "Masukkan bilangan bulat dari 1 hingga {max, number} pesan per detik.",
+      "helpFallback": "Batas kecepatan WhatsApp tidak tersedia. Masukkan bilangan bulat dari 1 hingga {max, number} pesan per detik.",
+      "limitExceeded": "Pilih hingga {max, number} pesan per detik.",
+      "adminOnly": "Hanya admin ruang kerja yang dapat mengubah pengaturan ini.",
+      "loading": "Memuat kecepatan siaran",
+      "loadFailed": "Kecepatan siaran tidak dapat dimuat.",
+      "retry": "Coba lagi",
+      "save": "Simpan kecepatan siaran",
+      "saving": "Menyimpan…",
+      "saved": "Kecepatan siaran disimpan.",
+      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi."
     },
     "deals": {
       "title": "Deal & mata uang",

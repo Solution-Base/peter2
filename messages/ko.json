@@ -1875,6 +1875,7 @@
       "security": "로그인 & 보안",
       "appearance": "화면 설정",
       "whatsapp": "WhatsApp",
+      "broadcasts": "브로드캐스트 발송 속도",
       "templates": "템플릿",
       "quick-replies": "빠른 답장",
       "fields": "필드 & 태그",
@@ -1987,6 +1988,22 @@
       "newKeyDesc": "이 키를 사용할 연동 서비스의 이름을 붙이고, 필요한 권한 범위만 부여하세요.",
       "done": "완료",
       "networkError": "서버에 연결할 수 없습니다"
+    },
+    "broadcasts": {
+      "messagesPerSecond": "초당 메시지 수",
+      "decrease": "발송 속도 낮추기",
+      "increase": "발송 속도 높이기",
+      "help": "초당 1개부터 {max, number}개까지 정수로 입력하세요.",
+      "helpFallback": "WhatsApp 발송 한도를 확인할 수 없습니다. 초당 1개부터 {max, number}개까지 정수로 입력하세요.",
+      "limitExceeded": "초당 {max, number}개 이하로 입력하세요.",
+      "adminOnly": "워크스페이스 관리자만 이 설정을 변경할 수 있습니다.",
+      "loading": "브로드캐스트 발송 속도를 불러오는 중",
+      "loadFailed": "브로드캐스트 발송 속도를 불러올 수 없습니다.",
+      "retry": "다시 시도",
+      "save": "브로드캐스트 발송 속도 저장",
+      "saving": "저장 중…",
+      "saved": "브로드캐스트 발송 속도를 저장했습니다.",
+      "saveFailed": "브로드캐스트 발송 속도를 저장할 수 없습니다. 다시 시도해 주세요."
     },
     "deals": {
       "title": "딜 & 통화",

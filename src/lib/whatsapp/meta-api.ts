@@ -131,7 +131,7 @@ export async function verifyPhoneNumber(
  */
 export async function getPhoneNumberThroughput(
   args: VerifyPhoneNumberArgs
-): Promise<{ level: MetaThroughputLevel } | null> {
+): Promise<{ level: string } | null> {
   const { phoneNumberId, accessToken } = args
   try {
     const url = `${META_API_BASE}/${phoneNumberId}?fields=throughput`
@@ -143,7 +143,7 @@ export async function getPhoneNumberThroughput(
     })
     if (!response.ok) return null
     const data = (await response.json()) as {
-      throughput?: { level: MetaThroughputLevel }
+      throughput?: { level: string }
     }
     return data.throughput ?? null
   } catch {
@@ -526,6 +526,7 @@ export interface SendTemplateMessageArgs {
   messageParams?: SendTimeParams
   /** Meta's message_id of the message being replied to. */
   contextMessageId?: string
+  signal?: AbortSignal
 }
 
 /**
@@ -552,6 +553,7 @@ export async function sendTemplateMessage(
     template,
     messageParams,
     contextMessageId,
+    signal,
   } = args
   const url = `${META_API_BASE}/${phoneNumberId}/messages`
 
@@ -601,6 +603,7 @@ export async function sendTemplateMessage(
       Authorization: `Bearer ${accessToken}`,
     },
     body: JSON.stringify(body),
+    signal,
   })
   if (!response.ok) {
     await throwMetaError(response, `Meta API error: ${response.status}`)
@@ -691,7 +694,6 @@ export async function uploadResumableMedia(
 // ============================================================
 
 import type { MetaTemplateSubmitPayload } from './template-components'
-import { MetaThroughputLevel } from './broadcast-limits'
 
 export interface SubmitMessageTemplateArgs {
   wabaId: string

@@ -13,26 +13,14 @@ import {
 } from './broadcast-core';
 import { buildSendComponents } from './template-send-builder';
 import { phoneVariants } from './phone-utils';
-import { DELIVER_BUDGET_MS, SEND_BATCH_DELAY_MS } from './broadcast-limits';
+import { DELIVER_BUDGET_MS } from './broadcast-limits';
 
 vi.mock('@/lib/whatsapp/broadcast-limits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-limits')>()),
   DELIVER_BUDGET_MS: 90_000,
 }));
 
-// getSendPacing's batch sizes (20 / 80 / 1000) are inlined in
-// broadcast-limits.ts rather than exported as named constants, so
-// these tests assert against the same literals.
-const SEND_BATCH_SIZE = 20;
-const SEND_BATCH_SIZE_FAST = 80;
-
-// recipientLimitForTier's default-tier fallback (delivery budget ÷
-// per-message cost of the conservative-default batch shape) is now
-// computed inline in broadcast-limits.ts rather than through a
-// standalone exported function, so this mirrors the same formula.
-const DEFAULT_RECIPIENT_LIMIT = Math.floor(
-  DELIVER_BUDGET_MS / (SEND_BATCH_DELAY_MS / SEND_BATCH_SIZE)
-);
+const DEFAULT_RECIPIENT_LIMIT = Math.floor(DELIVER_BUDGET_MS / 50);
 
 vi.mock('@/lib/whatsapp/encryption', () => ({
   decrypt: (v: string) => v,
@@ -83,7 +71,7 @@ interface Fixture {
    */
   onUpdate?: (filters: [string, unknown][]) => Record<string, unknown>[];
   /** Makes an update fail with this error (the write is still recorded). */
-  updateError?: (filters: [string, unknown][]) => { message: string } | null;
+  updateError?: (filters: [string, unknown][], values: Record<string, unknown>) => { message: string } | null;
 }
 
 /**
@@ -121,7 +109,7 @@ function makeDb(
       const fixture = fixtures[table] ?? {};
       if (op === 'update' || op === 'insert') {
         writes.push({ table, op, values, filters: [...filters] });
-        const failure = fixture.updateError?.(filters);
+        const failure = fixture.updateError?.(filters, values);
         if (failure) return { data: null, error: failure };
         if (fixture.onUpdate) {
           return { data: fixture.onUpdate(filters), error: null };
@@ -143,6 +131,10 @@ function makeDb(
       reads.push(table);
       let rows = fixture.rows ?? [];
       for (const [col, val] of filters) {
+        if (col === 'dispatch_started_at not is') {
+          rows = rows.filter((row) => row.dispatch_started_at != null);
+          continue;
+        }
         rows = rows.filter((r) => !(col in r) || r[col] === val);
       }
       if (orSuffixes) {
@@ -189,6 +181,14 @@ function makeDb(
         filters.push([col, val]);
         return chain;
       },
+      is: (col: string, val: unknown) => {
+        filters.push([`${col} is`, val]);
+        return chain;
+      },
+      not: (col: string, operator: string, val: unknown) => {
+        filters.push([`${col} not ${operator}`, val]);
+        return chain;
+      },
       in: (col: string, vals: unknown[]) => {
         if (op !== 'select') filters.push([col, vals]);
         return chain;
@@ -198,6 +198,10 @@ function makeDb(
         return chain;
       },
       or: (expr: string) => {
+        if (op === 'update') {
+          filters.push(['or', expr]);
+          return chain;
+        }
         orSuffixes = expr
           .split(',')
           .map((atom) => atom.replace(/^phone(?:_normalized)?\.like\.\*/, ''));
@@ -1704,9 +1708,8 @@ describe('deliverBroadcast', () => {
     expect(stamp!.values.error_message).toMatch(/130429/);
   });
 
-  /** One more than a full group, so exactly one batch boundary is crossed. */
-  const spanningTwoBatches = Array.from(
-    { length: SEND_BATCH_SIZE + 1 },
+  const recipients = Array.from(
+    { length: 4 },
     (_, i) => ({
       recipientRowId: `rec-${i}`,
       attemptCount: 1,
@@ -1715,133 +1718,52 @@ describe('deliverBroadcast', () => {
     })
   );
 
-  it('sends a group unthrottled, then pauses once at the boundary', async () => {
-    const at: number[] = [];
-    sendTemplateMessage.mockImplementation(async () => {
-      at.push(Date.now());
-      return { messageId: 'wamid.x' };
-    });
+  it('starts each timed send while earlier Meta requests are still in flight', async () => {
+    vi.useFakeTimers({ now: 10_000 });
+    try {
+      const at: number[] = [];
+      sendTemplateMessage.mockImplementation(async () => {
+        at.push(Date.now());
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        return { messageId: 'wamid.x' };
+      });
+      const { db, writes } = makeDb({});
+      const result = deliverBroadcast(db, plan({ planned: recipients }));
+      await vi.runAllTimersAsync();
+      await result;
 
-    const { db } = makeDb({
-      broadcasts: { rows: [{ sent_count: spanningTwoBatches.length }] },
-    });
-    await deliverBroadcast(db, plan({ planned: spanningTwoBatches }));
-
-    expect(at).toHaveLength(SEND_BATCH_SIZE + 1);
-
-    // Nothing paces sends *within* a group — that is the tradeoff of
-    // batch pacing over the per-message governor it replaced.
-    for (let i = 1; i < SEND_BATCH_SIZE; i++) {
-      expect(at[i] - at[i - 1]).toBeLessThan(50);
+      expect(at).toEqual([10_000, 10_500, 11_000, 11_500]);
+      expect(writes.filter((write) => write.table === 'broadcast_recipients' &&
+        write.values.status === 'sent')).toHaveLength(4);
+    } finally {
+      vi.useRealTimers();
     }
-
-    // ...and one flat pause before the next group opens.
-    expect(
-      at[SEND_BATCH_SIZE] - at[SEND_BATCH_SIZE - 1]
-    ).toBeGreaterThanOrEqual(SEND_BATCH_DELAY_MS - 20);
   });
 
-  it('pays the batch pause on top of Meta latency, not instead of it', async () => {
-    const latencyMs = 20;
-    sendTemplateMessage.mockImplementation(async () => {
-      await new Promise((r) => setTimeout(r, latencyMs));
-      return { messageId: 'wamid.x' };
-    });
-
-    const { db } = makeDb({
-      broadcasts: { rows: [{ sent_count: spanningTwoBatches.length }] },
-    });
-    const started = Date.now();
-    await deliverBroadcast(db, plan({ planned: spanningTwoBatches }));
-    const elapsed = Date.now() - started;
-
-    // SEND_BATCH_DELAY_MS is an unconditional sleep, unlike the
-    // compensating governor this replaced — real latency does NOT count
-    // toward it. The default recipient limit is optimistic by exactly
-    // this much, which is why the API reports `remaining` rather than
-    // promising a single pass.
-    expect(elapsed).toBeGreaterThanOrEqual(
-      SEND_BATCH_DELAY_MS + spanningTwoBatches.length * latencyMs
-    );
-  });
-
-  it('uses the faster batch shape when Meta reports a faster live throughput tier', async () => {
-    getPhoneNumberThroughput.mockResolvedValueOnce({ level: 'STANDARD' });
-
-    const spanningTwoFastBatches = Array.from(
-      { length: SEND_BATCH_SIZE_FAST + 1 },
-      (_, i) => ({
-        recipientRowId: `rec-${i}`,
-        attemptCount: 1,
-        phone: '14155550123',
-        params: [] as string[],
-      })
-    );
-    const at: number[] = [];
-    sendTemplateMessage.mockImplementation(async () => {
-      at.push(Date.now());
-      return { messageId: 'wamid.x' };
-    });
-
-    const { db } = makeDb({
-      broadcasts: { rows: [{ sent_count: spanningTwoFastBatches.length }] },
-    });
-    await deliverBroadcast(db, plan({ planned: spanningTwoFastBatches }));
-
-    // A conservative-default-paced run would have paused at
-    // SEND_BATCH_SIZE, well before this group of SEND_BATCH_SIZE_FAST
-    // finishes — asserting the full unthrottled run confirms the
-    // wider group size took effect, not just that a pause happened
-    // somewhere.
-    expect(at).toHaveLength(SEND_BATCH_SIZE_FAST + 1);
-    for (let i = 1; i < SEND_BATCH_SIZE_FAST; i++) {
-      expect(at[i] - at[i - 1]).toBeLessThan(50);
+  it.each([
+    ['STANDARD', false, null, 500],
+    ['STANDARD', false, 4, 250],
+    ['HIGH', true, 400, 50],
+    ['HIGH', false, 400, 3],
+  ] as const)('paces %s sends (coexistence %s, workspace speed %s)', async (level, coexistence, sendMps, interval) => {
+    vi.useFakeTimers({ now: 10_000 });
+    try {
+      getPhoneNumberThroughput.mockResolvedValueOnce({ level });
+      const at: number[] = [];
+      sendTemplateMessage.mockImplementation(async () => {
+        at.push(Date.now());
+        return { messageId: 'wamid.x' };
+      });
+      const { db } = makeDb({});
+      const result = deliverBroadcast(db, plan({
+        planned: recipients, sendMps, connectionType: coexistence ? 'coexistence' : 'manual',
+      }));
+      await vi.runAllTimersAsync();
+      await result;
+      expect(at).toEqual([10_000, 10_000 + interval, 10_000 + interval * 2, 10_000 + interval * 3]);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(
-      at[SEND_BATCH_SIZE_FAST] - at[SEND_BATCH_SIZE_FAST - 1]
-    ).toBeGreaterThanOrEqual(SEND_BATCH_DELAY_MS - 20);
-  });
-
-  it('clamps to the coexistence ceiling even when Meta reports a faster tier', async () => {
-    // Meta's throughput field doesn't reveal coexistence status (see
-    // the comment on MetaThroughputLevel in meta-api.ts) — a
-    // coexistence number can still be reported as 'STANDARD'. Pacing
-    // must clamp to SEND_BATCH_SIZE regardless.
-    getPhoneNumberThroughput.mockResolvedValueOnce({ level: 'STANDARD' });
-
-    const spanningOneClampedBatch = Array.from(
-      { length: SEND_BATCH_SIZE + 1 },
-      (_, i) => ({
-        recipientRowId: `rec-${i}`,
-        attemptCount: 1,
-        phone: '14155550123',
-        params: [] as string[],
-      })
-    );
-    const at: number[] = [];
-    sendTemplateMessage.mockImplementation(async () => {
-      at.push(Date.now());
-      return { messageId: 'wamid.x' };
-    });
-
-    const { db } = makeDb({
-      broadcasts: { rows: [{ sent_count: spanningOneClampedBatch.length }] },
-    });
-    await deliverBroadcast(
-      db,
-      plan({ planned: spanningOneClampedBatch, connectionType: 'coexistence' })
-    );
-
-    // If the STANDARD tier had gone through unclamped (batch size 80),
-    // all of these would have gone out back-to-back with no pause.
-    // Clamped to 20, the pause should land right after the 20th send.
-    expect(at).toHaveLength(SEND_BATCH_SIZE + 1);
-    for (let i = 1; i < SEND_BATCH_SIZE; i++) {
-      expect(at[i] - at[i - 1]).toBeLessThan(50);
-    }
-    expect(
-      at[SEND_BATCH_SIZE] - at[SEND_BATCH_SIZE - 1]
-    ).toBeGreaterThanOrEqual(SEND_BATCH_DELAY_MS - 20);
   });
 
   it('keeps a partly-successful broadcast "sent" when every retry fails', async () => {
@@ -1918,7 +1840,7 @@ describe('deliverBroadcast deadline guard', () => {
     });
 
     expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
-    const stranded = writes.find((w) =>
+    const stranded = writes.find((w) => w.values.status === 'failed' &&
       w.filters.some(([c, v]) => c === 'id' && v === 'rec-2')
     );
     expect(stranded!.values).toMatchObject({
@@ -1959,6 +1881,38 @@ describe('stopBroadcast', () => {
       code: 'conflict',
       status: 409,
     });
+  });
+
+  it('keeps retry closed until the in-flight recipient settles', async () => {
+    vi.useFakeTimers({ now: 100_000 });
+    try {
+      const broadcast = { id: 'b-1', status: 'sending', sent_count: 0, started_at: '1970-01-01T00:01:39Z' };
+      const recipient = {
+        id: 'rec-1', broadcast_id: 'b-1', status: 'pending',
+        dispatch_started_at: '1970-01-01T00:01:40Z',
+      };
+      const { db, writes } = makeDb({
+        broadcasts: { rows: [broadcast] },
+        broadcast_recipients: { rows: [recipient] },
+      });
+
+      const stopped = stopBroadcast(db, 'acct-1', 'b-1');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(writes.find((write) => write.table === 'broadcasts')).toBeUndefined();
+      expect(writes[0].filters).toContainEqual([
+        'or', 'dispatch_started_at.is.null,dispatch_started_at.lt.1970-01-01T00:00:40.000Z',
+      ]);
+
+      recipient.status = 'sent';
+      broadcast.sent_count = 1;
+      await vi.advanceTimersByTimeAsync(250);
+      await stopped;
+      const terminal = writes.find((write) => write.table === 'broadcasts');
+      expect(terminal?.values.status).toBe('sent');
+      expect(terminal?.filters).toContainEqual(['started_at', broadcast.started_at]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('404s on an unknown broadcast', async () => {
@@ -2028,25 +1982,27 @@ describe('attempt numbers in the plans', () => {
     expect(plan.planned[0].attemptCount).toBe(3);
   });
 
-  it('a send plans each row with the attempt it already has', async () => {
+  it('a send plans the saved workspace speed and each existing attempt number', async () => {
     const { db } = makeDb({
       broadcasts: { rows: [sentBroadcast({ status: 'sending' })] },
       broadcast_recipients: {
         rows: [pendingRow(), pendingRow({ id: 'rec-2', attempt_count: 2 })],
       },
       whatsapp_config: { rows: [CONFIG_ROW] },
+      accounts: { rows: [{ id: 'acc', broadcast_send_mps: 35 }] },
       message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
     });
 
     const plan = await planBroadcastSend(db, 'acc', 'b-1');
 
+    expect(plan.sendMps).toBe(35);
     expect(plan.planned.map((p) => p.attemptCount)).toEqual([1, 2]);
   });
 });
 
 describe('deliverBroadcast only sends rows that are still waiting for it', () => {
   const claimed = (filters: [string, unknown][]) =>
-    filters.some(([col]) => col === 'attempt_count');
+    filters.some(([col]) => col === 'dispatch_started_at is');
 
   function plan(over: Partial<BroadcastPlan> = {}): BroadcastPlan {
     return {
@@ -2144,8 +2100,8 @@ describe('deliverBroadcast only sends rows that are still waiting for it', () =>
     const { db, writes } = makeDb({
       broadcasts: { rows: [{ sent_count: 0 }] },
       broadcast_recipients: {
-        updateError: (filters) =>
-          claimed(filters) ? { message: 'db down' } : null,
+        updateError: (_filters, values) =>
+          values.dispatch_started_at ? { message: 'db down' } : null,
       },
     });
 
