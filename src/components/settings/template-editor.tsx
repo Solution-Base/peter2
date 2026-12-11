@@ -780,7 +780,13 @@ export function TemplateEditor({
                     >
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-popover border-border max-h-72">
+                    <SelectContent
+                      // Open as a list under the field. Lining the chosen
+                      // language up with the field puts a long list on top
+                      // of it instead.
+                      alignItemWithTrigger={false}
+                      className="bg-popover border-border max-h-72"
+                    >
                       {languageItems.map((item) => (
                         <SelectItem
                           key={item.value}
