@@ -2746,3 +2746,102 @@ describe('planBroadcastRetry claims', () => {
     expect(result.planned.map((p) => p.recipientRowId)).toEqual(['b']);
   });
 });
+
+// ============================================================
+// Template review during sending: a reviewed template that loses its
+// approval mid-run pauses the broadcast instead of sending on.
+// ============================================================
+
+describe('deliverBroadcast with a reviewed template', () => {
+  afterEach(() => {
+    delete process.env.BROADCAST_DELIVERY_MODE;
+  });
+
+  const reviewedPlan = (count: number): BroadcastPlan => ({
+    broadcastId: 'b-1',
+    runStartedAt: '2026-12-11T00:00:00.000Z',
+    reviewedTemplateId: 'tpl-1',
+    templateName: 'promo',
+    templateLanguage: 'en_US',
+    phoneNumberId: 'pn-1',
+    accessToken: 'tok',
+    templateRow: null,
+    planned: Array.from({ length: count }, (_, i) => ({
+      recipientRowId: `rec-${i + 1}`,
+      attemptCount: 1,
+      phone: '14155550123',
+      params: [] as string[],
+    })),
+    rejected: 0,
+  });
+
+  // The per-row claim reads the broadcast through the join; every other
+  // recipient update echoes as usual.
+  function reviewDb(campaign: Record<string, unknown>) {
+    return makeDb({
+      broadcasts: { rows: [{ sent_count: 0 }] },
+      broadcast_recipients: {
+        rows: [],
+        onUpdate: (filters) => {
+          const id = filters.find(([c]) => c === 'id')?.[1];
+          return filters.some(([c]) => c === 'dispatch_started_at is')
+            ? [{ id, broadcasts: campaign }]
+            : [{ id }];
+        },
+      },
+    });
+  }
+
+  it('sends while the template stays approved', async () => {
+    const { db, writes } = reviewDb({ status: 'sending', template_id: 'tpl-1', template_review: 'ready' });
+
+    await deliverBroadcast(db, reviewedPlan(2));
+
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(2);
+    const final = writes.filter((w) => w.table === 'broadcasts' && 'status' in w.values);
+    expect(final.at(-1)!.values.status).toBe('sent');
+  });
+
+  it.each(['continuous', 'batched'])(
+    'hands claimed rows back unsent and waits for the template once every worker settles (%s)',
+    async (mode) => {
+      process.env.BROADCAST_DELIVERY_MODE = mode;
+      const { db, writes } = reviewDb({ status: 'sending', template_id: 'tpl-1', template_review: 'pending' });
+
+      await deliverBroadcast(db, reviewedPlan(6));
+
+      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      const claims = writes.filter((w) => w.table === 'broadcast_recipients' &&
+        w.filters.some(([c]) => c === 'dispatch_started_at is'));
+      expect(claims.length).toBeGreaterThan(0);
+      // Fewer than all six: the first failed check stops further claims.
+      expect(claims.length).toBeLessThan(6);
+      for (const claim of claims) {
+        const id = claim.filters.find(([c]) => c === 'id')![1];
+        const handBack = writes.filter((w) => w.table === 'broadcast_recipients' &&
+          w !== claim && w.filters.some(([c, v]) => c === 'id' && v === id));
+        expect(handBack).toHaveLength(1);
+        expect(handBack[0].values).toEqual({ dispatch_started_at: null });
+        expect(handBack[0].filters).toContainEqual(['status', 'pending']);
+      }
+      expect(writes.some((w) => w.values.status === 'failed')).toBe(false);
+
+      const statuses = writes.filter((w) => w.table === 'broadcasts' && 'status' in w.values);
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0].values).toEqual({ status: 'awaiting_template' });
+      expect(statuses[0].filters).toContainEqual(['status', 'sending']);
+      expect(statuses[0].filters).toContainEqual(['template_id', 'tpl-1']);
+      // The awaiting status is written after the last claim settled.
+      expect(writes.indexOf(statuses[0])).toBe(writes.length - 1);
+    }
+  );
+
+  it('leaves the status alone when the broadcast moved to another template', async () => {
+    const { db, writes } = reviewDb({ status: 'sending', template_id: 'tpl-2', template_review: 'ready' });
+
+    await deliverBroadcast(db, reviewedPlan(3));
+
+    expect(sendTemplateMessage).not.toHaveBeenCalled();
+    expect(writes.filter((w) => w.table === 'broadcasts' && 'status' in w.values)).toHaveLength(0);
+  });
+});
