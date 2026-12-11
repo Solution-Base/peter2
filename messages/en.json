@@ -11,6 +11,7 @@
     "passwordPlaceholder": "Enter your password",
     "signingIn": "Signing in...",
     "signIn": "Sign in",
+    "signInFailed": "Couldn't sign in. Check your connection and try again.",
     "noAccount": "Don't have an account?",
     "createAccount": "Create account"
   },

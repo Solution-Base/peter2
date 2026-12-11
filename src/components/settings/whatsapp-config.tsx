@@ -46,6 +46,7 @@ import {
   AccordionContent,
 } from '@/components/ui/accordion';
 import type { WhatsAppConfig as WhatsAppConfigType } from '@/types';
+import { API_BASE_URL, IS_MOBILE_APP } from '@/lib/mobile/config';
 
 const MASKED_TOKEN = '••••••••••••••••';
 
@@ -162,8 +163,10 @@ export function WhatsAppConfig() {
   const [registrationProbe, setRegistrationProbe] =
     useState<RegistrationProbe | null>(null);
 
-  const webhookUrl =
-    typeof window !== 'undefined'
+  // The app runs from its own local origin; Meta must call the website.
+  const webhookUrl = IS_MOBILE_APP
+    ? `${API_BASE_URL}/api/whatsapp/webhook`
+    : typeof window !== 'undefined'
       ? `${window.location.origin}/api/whatsapp/webhook`
       : '';
 

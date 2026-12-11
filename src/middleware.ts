@@ -1,7 +1,28 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { corsHeaders, isAppApiPath, isAppOrigin } from '@/lib/mobile/cors'
+import { bearerAccessToken } from '@/lib/supabase/bearer'
 
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl
+  const origin = request.headers.get('origin')
+  // The mobile app calls the API from its own origin (see
+  // @/lib/mobile/cors). Its preflight carries no token, so answer it
+  // before any auth.
+  const appCors = isAppApiPath(pathname) && isAppOrigin(origin)
+  if (appCors && request.method === 'OPTIONS') {
+    return new NextResponse(null, { status: 204, headers: corsHeaders(origin) })
+  }
+  const response = await authMiddleware(request)
+  if (appCors) {
+    for (const [key, value] of Object.entries(corsHeaders(origin))) {
+      response.headers.set(key, value)
+    }
+  }
+  return response
+}
+
+async function authMiddleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
 
   const supabase = createServerClient(
@@ -23,7 +44,14 @@ export async function middleware(request: NextRequest) {
     }
   )
 
-  const { data: { user } } = await supabase.auth.getUser()
+  // The mobile app signs in with an access token instead of cookies.
+  // Only the API accepts it; Supabase checks the token in getUser().
+  const accessToken = request.nextUrl.pathname.startsWith('/api/')
+    ? bearerAccessToken(request.headers.get('authorization'))
+    : null
+  const { data: { user } } = accessToken
+    ? await supabase.auth.getUser(accessToken)
+    : await supabase.auth.getUser()
 
   // getUser() transparently refreshes an expired access token, which
   // ROTATES the refresh token and writes the new cookies onto

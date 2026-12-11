@@ -14,7 +14,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { loginWithUsername } from "./actions";
+import { createClient } from "@/lib/supabase/client";
+import { IS_MOBILE_APP, fullPageNavigate } from "@/lib/mobile/config";
 
 // `useSearchParams` opts the component out of static prerendering
 // unless it sits under a Suspense boundary. We split the form into
@@ -34,7 +35,9 @@ function LoginPageInner() {
   // Forwarded from `/join/<token>` when the visitor already has an
   // account. After a successful sign-in we send them to the join
   // page to accept rather than to /inbox.
-  const inviteToken = searchParams.get("invite");
+  // The app has no join page, so it ignores invites; they're accepted
+  // on the website.
+  const inviteToken = IS_MOBILE_APP ? null : searchParams.get("invite");
   const t = useTranslations("LoginPage");
 
   const [username, setUsername] = useState("");
@@ -47,7 +50,24 @@ function LoginPageInner() {
     setError(null);
     setLoading(true);
 
-    const result = await loginWithUsername(username, password);
+    let result: {
+      error?: string;
+      access_token?: string;
+      refresh_token?: string;
+    };
+    try {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      result = await response.json().catch(() => ({
+        error: response.ok ? undefined : t("signInFailed"),
+      }));
+      if (!response.ok && !result.error) result.error = t("signInFailed");
+    } catch {
+      result = { error: t("signInFailed") };
+    }
 
     if (result.error) {
       // Map Supabase's generic message to something user-friendly
@@ -69,10 +89,24 @@ function LoginPageInner() {
     // back to /login — which looks like the page "just refreshing"
     // instead of signing in (issue #365). Mirrors the deliberate full
     // reload the invite-accept flow already uses in join/[token].
+    //
+    // The website gets its session as cookies from the response. The
+    // app keeps the session itself, so it stores the returned tokens.
+    if (IS_MOBILE_APP) {
+      const { error: sessionError } = await createClient().auth.setSession({
+        access_token: result.access_token ?? "",
+        refresh_token: result.refresh_token ?? "",
+      });
+      if (sessionError) {
+        setError(t("signInFailed"));
+        setLoading(false);
+        return;
+      }
+    }
     const destination = inviteToken
       ? `/join/${encodeURIComponent(inviteToken)}`
       : "/inbox";
-    window.location.href = destination;
+    fullPageNavigate(destination);
   };
 
   return (

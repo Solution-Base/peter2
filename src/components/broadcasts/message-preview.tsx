@@ -11,6 +11,7 @@ import {
 import { format } from 'date-fns';
 
 import { FormattedText } from '@/components/inbox/formatted-text';
+import { useMediaSrc } from '@/hooks/use-media-src';
 import { renderTemplateBody } from '@/lib/whatsapp/broadcast-message';
 import type { MessageTemplate, TemplateButton } from '@/types';
 
@@ -48,8 +49,12 @@ export function BroadcastMessagePreview({
   formatted = true,
 }: Props) {
   const headerType = template.header_type;
-  const imageSrc =
-    headerType === 'image' ? mediaUrl || template.header_media_url : undefined;
+  // An uploaded header is behind the media proxy, which the mobile app
+  // reaches with its login token rather than a cookie.
+  const imageSrc = useMediaSrc(
+    headerType === 'image' ? mediaUrl || template.header_media_url : undefined,
+    'app-only'
+  ).src;
 
   return (
     <div className="min-w-0 rounded-lg bg-[#EFEAE2] p-4 dark:bg-[#0B141A]">

@@ -7,6 +7,7 @@ import { Loader2, MessageCircle, Copy, Check, ShieldAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 
 import { META_API_VERSION } from '@/lib/whatsapp/meta-version';
+import { IS_MOBILE_APP } from '@/lib/mobile/config';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -98,6 +99,9 @@ declare global {
 
 /** True only when this instance is actually set up for Embedded Signup. */
 export function isEmbeddedSignupConfigured(): boolean {
+  // Facebook's login popup can't run inside the mobile app, so the app
+  // always shows the manual form; connect through the website instead.
+  if (IS_MOBILE_APP) return false;
   return Boolean(FB_APP_ID && ES_CONFIG_ID);
 }
 

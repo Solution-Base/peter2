@@ -11,6 +11,7 @@
     "passwordPlaceholder": "비밀번호를 입력하세요",
     "signingIn": "로그인 중...",
     "signIn": "로그인",
+    "signInFailed": "로그인하지 못했습니다. 연결을 확인한 후 다시 시도하세요.",
     "noAccount": "계정이 없으신가요?",
     "createAccount": "계정 만들기"
   },

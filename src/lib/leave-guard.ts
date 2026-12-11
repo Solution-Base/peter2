@@ -35,7 +35,8 @@ export function armLeaveGuard(
     if (!link || link.target === '_blank' || link.hasAttribute('download')) return;
 
     const url = new URL(link.href, window.location.href);
-    if (url.origin !== window.location.origin) return;
+    // Not `origin`: it reads "null" for the iOS app's capacitor:// pages.
+    if (url.protocol !== window.location.protocol || url.host !== window.location.host) return;
     // Same page (e.g. a hash link) isn't leaving.
     if (url.pathname === window.location.pathname && url.search === window.location.search) return;
 

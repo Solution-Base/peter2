@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { fullPageNavigate } from "@/lib/mobile/config";
 import type { User } from "@supabase/supabase-js";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getUsernameFromEmail } from "@/lib/username";
@@ -361,7 +362,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
     setProfile(null);
     setAccount(null);
-    window.location.href = "/login";
+    fullPageNavigate("/login");
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -424,7 +425,7 @@ export function useAuth(): AuthContextValue {
       loading: false,
       profileLoading: false,
       signOut: async () => {
-        window.location.href = "/login";
+        fullPageNavigate("/login");
       },
       refreshProfile: async () => {},
       account: null,

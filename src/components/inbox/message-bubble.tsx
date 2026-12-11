@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import type { Message, MessageReaction } from '@/types';
 import {
@@ -25,11 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover';
-import {
-  getMediaObjectUrl,
-  peekMediaObjectUrl,
-  releaseMediaObjectUrl,
-} from '@/lib/inbox/media-cache';
+import { useMediaSrc } from '@/hooks/use-media-src';
 import { MessageReactions } from './message-reactions';
 import { InteractivePreview } from '@/components/interactive/interactive-preview';
 import { useTranslations } from 'next-intl';
@@ -133,6 +129,37 @@ function MediaUnavailable({
   );
 }
 
+function MediaSpinner({ className }: { className: string }) {
+  return (
+    <div
+      className={cn(
+        'bg-muted flex items-center justify-center rounded-lg',
+        className
+      )}
+    >
+      <div className="border-primary h-5 w-5 animate-spin rounded-full border-2 border-t-transparent" />
+    </div>
+  );
+}
+
+// In the mobile app the proxy needs the login token, which a plain
+// src can't send; useMediaSrc loads it there and leaves the web as is.
+function MediaVideo({ url }: { url: string }) {
+  const { src, failed } = useMediaSrc(url, 'app-only');
+  const t = useTranslations('Inbox.bubble');
+  if (failed) return <MediaUnavailable label={t('video')} t={t} />;
+  if (!src) return <MediaSpinner className="h-40 w-60" />;
+  return <video src={src} controls className="max-h-64 max-w-60 rounded-lg" />;
+}
+
+function MediaAudio({ url }: { url: string }) {
+  const { src, failed } = useMediaSrc(url, 'app-only');
+  const t = useTranslations('Inbox.bubble');
+  if (failed) return <MediaUnavailable label={t('audio')} t={t} />;
+  if (!src) return <MediaSpinner className="h-12 w-60" />;
+  return <audio src={src} controls className="max-w-60" />;
+}
+
 function MediaImage({
   url,
   alt,
@@ -143,31 +170,13 @@ function MediaImage({
   filename?: string | null;
 }) {
   // Proxy URLs need the session, so they go through the shared media cache.
-  const isProxy = url.startsWith('/api/whatsapp/media/');
-  const [loaded, setLoaded] = useState<{
-    url: string;
-    src: string | null;
-  } | null>(null);
+  const media = useMediaSrc(url, 'always');
   const [imgError, setImgError] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const t = useTranslations('Inbox.bubble');
 
-  useEffect(() => {
-    if (!isProxy) return;
-    let cancelled = false;
-    getMediaObjectUrl(url)
-      .then((src) => !cancelled && setLoaded({ url, src }))
-      .catch(() => !cancelled && setLoaded({ url, src: null }));
-    return () => {
-      cancelled = true;
-      releaseMediaObjectUrl(url);
-    };
-  }, [url, isProxy]);
-
-  const current = loaded?.url === url ? loaded : null;
-  const src = isProxy ? (peekMediaObjectUrl(url) ?? current?.src ?? null) : url;
-  const failed =
-    imgError || (isProxy && current !== null && current.src === null);
+  const src = media.src;
+  const failed = imgError || media.failed;
 
   if (failed) {
     return (
@@ -288,11 +297,7 @@ function MessageContent({
         <div>
           {message.template_name && <TemplateBadge t={t} />}
           {message.media_url ? (
-            <video
-              src={message.media_url}
-              controls
-              className="max-h-64 max-w-60 rounded-lg"
-            />
+            <MediaVideo url={message.media_url} />
           ) : (
             <MediaUnavailable label={t('video')} t={t} />
           )}
@@ -309,7 +314,7 @@ function MessageContent({
       return (
         <div>
           {message.media_url ? (
-            <audio src={message.media_url} controls className="max-w-60" />
+            <MediaAudio url={message.media_url} />
           ) : (
             <MediaUnavailable label={t('audio')} t={t} />
           )}
