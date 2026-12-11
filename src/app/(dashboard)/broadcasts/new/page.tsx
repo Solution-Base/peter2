@@ -17,6 +17,7 @@ import {
 } from '@/lib/broadcasts/header-media';
 import {
   defaultHeaderMedia,
+  editedTemplateCarryOver,
   whatChangingTemplateClears,
 } from '@/lib/broadcasts/template-change';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
@@ -54,6 +55,9 @@ export default function NewBroadcastPage() {
     setCurrentStep(index);
   }
   const [template, setTemplate] = useState<MessageTemplate | null>(null);
+  // A template written for this broadcast stays offered on step 1 after
+  // another one is picked, so switching back doesn't mean writing it again.
+  const [draft, setDraft] = useState<MessageTemplate | null>(null);
   const [audience, setAudience] = useState<{
     type: 'all' | 'tags' | 'custom_field' | 'csv';
     tagIds?: string[];
@@ -84,7 +88,22 @@ export default function NewBroadcastPage() {
 
   // The variable values and the image belong to the template they were set for.
   function selectTemplate(next: MessageTemplate) {
-    if (next.id !== template?.id) {
+    if (template && next.id === template.id) {
+      // The same draft, edited: keep what still fits it, and have
+      // personalization checked again if anything changed.
+      const carried = editedTemplateCarryOver(
+        template,
+        next,
+        variables,
+        headerMedia
+      );
+      if (carried.changed) {
+        setHighestStep((previous) => Math.min(previous, 1));
+        setPersonalizationValid(false);
+        setVariables(carried.variables);
+        setHeaderMedia(carried.media);
+      }
+    } else {
       const clears = whatChangingTemplateClears(
         template,
         variables,
@@ -100,6 +119,7 @@ export default function NewBroadcastPage() {
       setVariables({});
       setHeaderMedia(defaultHeaderMedia(next));
     }
+    if (next.status === 'DRAFT') setDraft(next);
     setTemplate(next);
   }
 
@@ -235,6 +255,7 @@ export default function NewBroadcastPage() {
           {currentStep === 0 && (
             <Step1ChooseTemplate
               selectedTemplate={template}
+              draft={draft}
               onSelect={selectTemplate}
               onNext={() => nextStep(1)}
               onBack={handleLeave}
