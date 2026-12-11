@@ -3,7 +3,7 @@ import {
   BroadcastError,
   planBroadcastStart,
   deliverBroadcast,
-  finalizeBroadcastStatus,
+  settleBroadcastRun,
 } from '@/lib/whatsapp/broadcast-core';
 import {
   reviewColumns,
@@ -14,7 +14,19 @@ import { maxLateMs } from './max-late';
 
 type Row = ReviewedBroadcast & { account_id: string };
 
-export async function processTemplateReview(db: SupabaseClient, row: Row) {
+interface ReviewOptions {
+  /**
+   * When the request that runs this started. A batched send it starts
+   * must end inside that request's time limit (see deliverBroadcast).
+   */
+  requestStartedAt?: number;
+}
+
+export async function processTemplateReview(
+  db: SupabaseClient,
+  row: Row,
+  { requestStartedAt }: ReviewOptions = {}
+) {
   const schedule = row.scheduled_at ? Date.parse(row.scheduled_at) : null;
   const now = Date.now();
   const automatic =
@@ -31,8 +43,8 @@ export async function processTemplateReview(db: SupabaseClient, row: Row) {
         [row.status as 'scheduled' | 'awaiting_template'],
         new Date(now).toISOString()
       );
-      if (plan.planned.length) await deliverBroadcast(db, plan);
-      else await finalizeBroadcastStatus(db, row.id, 0);
+      if (plan.planned.length) await deliverBroadcast(db, plan, { requestStartedAt });
+      else await settleBroadcastRun(db, plan, 0);
     } catch (error) {
       if (!(
         error instanceof BroadcastError &&
@@ -63,7 +75,7 @@ export async function processTemplateReview(db: SupabaseClient, row: Row) {
 
 export async function processWaitingTemplates(
   db: SupabaseClient,
-  templateId?: string
+  { templateId, requestStartedAt }: ReviewOptions & { templateId?: string } = {}
 ) {
   let lastId: string | undefined;
   do {
@@ -83,7 +95,7 @@ export async function processWaitingTemplates(
     const { data, error } = await query.limit(20);
     if (error) throw new Error(error.message);
     const results = await Promise.allSettled(
-      (data ?? []).map((row) => processTemplateReview(db, row))
+      (data ?? []).map((row) => processTemplateReview(db, row, { requestStartedAt }))
     );
     for (const result of results)
       if (result.status === 'rejected')
@@ -96,7 +108,8 @@ export async function processWaitingTemplates(
 export async function processReviewById(
   db: SupabaseClient,
   accountId: string,
-  id: string
+  id: string,
+  options: ReviewOptions = {}
 ) {
   const { data, error } = await db
     .from('broadcasts')
@@ -105,5 +118,5 @@ export async function processReviewById(
     .eq('account_id', accountId)
     .maybeSingle();
   if (error) throw new Error(error.message);
-  if (data) await processTemplateReview(db, data);
+  if (data) await processTemplateReview(db, data, options);
 }

@@ -6,6 +6,10 @@ import {
   planBroadcastRetry,
   planBroadcastSend,
   planBroadcastStart,
+  planBroadcastResume,
+  findStalledBroadcasts,
+  settleBroadcastRun,
+  takeSendLease,
   deliverBroadcast,
   stopBroadcast,
   BroadcastError,
@@ -13,11 +17,12 @@ import {
 } from './broadcast-core';
 import { buildSendComponents } from './template-send-builder';
 import { phoneVariants } from './phone-utils';
-import { DELIVER_BUDGET_MS } from './broadcast-limits';
+import { BATCH_DELIVER_BUDGET_MS, DELIVER_BUDGET_MS, SEND_LEASE_MS } from './broadcast-limits';
 
 vi.mock('@/lib/whatsapp/broadcast-limits', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-limits')>()),
   DELIVER_BUDGET_MS: 90_000,
+  BATCH_MAX_ROWS: 5,
 }));
 
 const DEFAULT_RECIPIENT_LIMIT = Math.floor(DELIVER_BUDGET_MS / 50);
@@ -123,8 +128,10 @@ function makeDb(
           );
           return { data, error: null };
         }
+        // A batch update (`.in('id', ids)`) wins every row it names.
+        const id = filters.find(([c]) => c === 'id')?.[1] ?? 'row';
         return {
-          data: [{ id: filters.find(([c]) => c === 'id')?.[1] ?? 'row' }],
+          data: Array.isArray(id) ? id.map((each) => ({ id: each })) : [{ id }],
           error: null,
         };
       }
@@ -133,6 +140,12 @@ function makeDb(
       for (const [col, val] of filters) {
         if (col === 'dispatch_started_at not is') {
           rows = rows.filter((row) => row.dispatch_started_at != null);
+          continue;
+        }
+        if (col.endsWith(' <')) {
+          const column = col.slice(0, -2);
+          rows = rows.filter((row) => !(column in row) ||
+            (row[column] != null && String(row[column]) < String(val)));
           continue;
         }
         rows = rows.filter((r) => !(col in r) || r[col] === val);
@@ -195,6 +208,10 @@ function makeDb(
       },
       lte: (col: string, val: unknown) => {
         if (op !== 'select') filters.push([`${col} <=`, val]);
+        return chain;
+      },
+      lt: (col: string, val: unknown) => {
+        filters.push([`${col} <`, val]);
         return chain;
       },
       or: (expr: string) => {
@@ -595,7 +612,8 @@ describe('planBroadcastRetry', () => {
     // Nothing was written against the non-failed rows.
     expect(
       writes.filter((w) =>
-        w.filters.some(([c, v]) => c === 'id' && v !== 'rec-1' && v !== 'b-1')
+        w.filters.some(([c, v]) => c === 'id' &&
+          [v].flat().some((id) => id !== 'rec-1' && id !== 'b-1'))
       )
     ).toHaveLength(0);
     expect(plan.planned[0]).toMatchObject({
@@ -2268,5 +2286,463 @@ describe('broadcast button parameter snapshots', () => {
     expect(
       writes.filter((write) => write.values.status === 'pending')
     ).toHaveLength(0);
+  });
+});
+
+// ============================================================
+// Batched delivery (BROADCAST_DELIVERY_MODE=batched): short runs under a
+// send lease, continued by the broadcast cron.
+// ============================================================
+
+describe('batched delivery', () => {
+  beforeEach(() => {
+    process.env.BROADCAST_DELIVERY_MODE = 'batched';
+  });
+  afterEach(() => {
+    delete process.env.BROADCAST_DELIVERY_MODE;
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  function recipient(i: number, attemptCount = 1) {
+    return {
+      recipientRowId: `rec-${i}`,
+      attemptCount,
+      phone: '14155550123',
+      params: [] as string[],
+    };
+  }
+
+  function plan(count: number, over: Partial<BroadcastPlan> = {}): BroadcastPlan {
+    return {
+      broadcastId: 'b-1',
+      runStartedAt: '2026-12-11T00:00:00.000Z',
+      templateName: 'promo',
+      templateLanguage: 'en_US',
+      phoneNumberId: 'pn-1',
+      accessToken: 'tok',
+      templateRow: null,
+      planned: Array.from({ length: count }, (_, i) => recipient(i + 1)),
+      rejected: 0,
+      ...over,
+    };
+  }
+
+  const leaseWrites = (writes: Write[]) =>
+    writes.filter((w) => w.table === 'broadcasts' && 'send_lease_until' in w.values);
+  const statusWrites = (writes: Write[]) =>
+    writes.filter((w) => w.table === 'broadcasts' && 'status' in w.values);
+  const rowWrites = (writes: Write[], id: string) =>
+    writes.filter((w) => w.table === 'broadcast_recipients' &&
+      w.filters.some(([c, v]) => c === 'id' && v === id));
+
+  describe('the send lease', () => {
+    it('is taken before anything is sent, only while sending and unheld or run out', async () => {
+      const order: string[] = [];
+      sendTemplateMessage.mockImplementation(async () => {
+        order.push('send');
+        return { messageId: 'wamid.1' };
+      });
+      const { db, writes } = makeDb({
+        broadcasts: { rows: [{ sent_count: 1 }] },
+      });
+      const tracked = new Proxy(db, {
+        get(target, key) {
+          if (key !== 'from') return Reflect.get(target, key);
+          return (table: string) => {
+            order.push(table);
+            return target.from(table);
+          };
+        },
+      });
+
+      const before = Date.now();
+      await deliverBroadcast(tracked, plan(1));
+
+      const [lease] = leaseWrites(writes);
+      expect(order[0]).toBe('broadcasts');
+      expect(order.indexOf('broadcasts')).toBeLessThan(order.indexOf('send'));
+      expect(lease.filters).toContainEqual(['id', 'b-1']);
+      expect(lease.filters).toContainEqual(['status', 'sending']);
+      const or = lease.filters.find(([c]) => c === 'or')![1] as string;
+      expect(or).toMatch(/^send_lease_until\.is\.null,send_lease_until\.lt\./);
+      const until = Date.parse(lease.values.send_lease_until as string);
+      expect(until).toBeGreaterThanOrEqual(before + SEND_LEASE_MS);
+    });
+
+    it('sends nothing and closes nothing when another run holds it, or the broadcast was stopped', async () => {
+      const { db, writes } = makeDb({
+        broadcasts: { onUpdate: () => [] },
+      });
+
+      await deliverBroadcast(db, plan(2));
+
+      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      expect(writes.filter((w) => w.table === 'broadcast_recipients')).toHaveLength(0);
+      expect(statusWrites(writes)).toHaveLength(0);
+    });
+
+    it('still sends when the lease cannot be written: each row is claimed on its own anyway', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { db, writes } = makeDb({
+        broadcasts: {
+          rows: [{ sent_count: 1 }],
+          updateError: (_f, values) => ('send_lease_until' in values && !('status' in values)
+            && writes.filter((w) => 'send_lease_until' in w.values).length === 1
+            ? { message: 'db hiccup' } : null),
+        },
+      });
+
+      await deliverBroadcast(db, plan(1));
+
+      expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+      expect(error).toHaveBeenCalled();
+    });
+
+    it('is not taken again by a run the cron started holding it', async () => {
+      const { db, writes } = makeDb({ broadcasts: { rows: [{ sent_count: 1 }] } });
+
+      await deliverBroadcast(db, plan(1), { leaseHeld: true });
+
+      expect(leaseWrites(writes)).toHaveLength(0);
+      expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+    });
+
+    it('takeSendLease for a resume only takes a lease that has run out, never an unset one', async () => {
+      const { db, writes } = makeDb({});
+
+      expect(await takeSendLease(db, 'b-1', true)).toBe('taken');
+
+      const [lease] = leaseWrites(writes);
+      expect(lease.filters).toContainEqual(['send_lease_until <', expect.any(String)]);
+      expect(lease.filters.find(([c]) => c === 'or')).toBeUndefined();
+    });
+  });
+
+  describe('at the deadline', () => {
+    it('records requests already with Meta, hands claimed rows back unsent, leaves the rest pending, and lets the cron continue', async () => {
+      // Fake only the clock: pacing still runs on real timers.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1_000_000);
+      let now = Date.now();
+      // The first request is still with Meta when the deadline passes.
+      sendTemplateMessage.mockImplementation(async () => {
+        now += BATCH_DELIVER_BUDGET_MS + 1_000;
+        vi.setSystemTime(now);
+        return { messageId: 'wamid.1' };
+      });
+      const { db, writes } = makeDb({
+        broadcasts: { rows: [{ sent_count: 1 }] },
+        broadcast_recipients: { rows: [{ broadcast_id: 'b-1', status: 'pending' }] },
+      });
+
+      // 4 workers at the default 2 messages per second: rows 5 and 6 are
+      // never reached.
+      await deliverBroadcast(db, plan(6), { requestStartedAt: now });
+
+      expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+      expect(rowWrites(writes, 'rec-1').at(-1)!.values).toMatchObject({
+        status: 'sent',
+        whatsapp_message_id: 'wamid.1',
+        dispatch_started_at: null,
+      });
+      for (const id of ['rec-2', 'rec-3', 'rec-4']) {
+        const handBack = rowWrites(writes, id).at(-1)!;
+        // Back as it was: still pending, same attempt number, no error.
+        expect(handBack.values).toEqual({ dispatch_started_at: null });
+        expect(handBack.filters).toContainEqual(['status', 'pending']);
+        expect(handBack.filters).toContainEqual(['attempt_count', 1]);
+      }
+      expect(rowWrites(writes, 'rec-5')).toHaveLength(0);
+      expect(rowWrites(writes, 'rec-6')).toHaveLength(0);
+      expect(writes.some((w) => w.values.status === 'failed')).toBe(false);
+
+      // Not closed: the lease is set to now so the next cron tick picks it up.
+      expect(statusWrites(writes)).toHaveLength(0);
+      const release = leaseWrites(writes).at(-1)!;
+      expect(Date.parse(release.values.send_lease_until as string)).toBe(now);
+      expect(release.filters).toContainEqual(['status', 'sending']);
+    });
+
+    it('counts the deadline from the start of the request, not of the fan-out', async () => {
+      const { db, writes } = makeDb({
+        broadcasts: { rows: [{ sent_count: 0 }] },
+        broadcast_recipients: { rows: [{ broadcast_id: 'b-1', status: 'pending' }] },
+      });
+
+      await deliverBroadcast(db, plan(2), {
+        requestStartedAt: Date.now() - BATCH_DELIVER_BUDGET_MS - 1,
+      });
+
+      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      expect(writes.filter((w) => w.table === 'broadcast_recipients')).toHaveLength(0);
+      expect(statusWrites(writes)).toHaveLength(0);
+    });
+
+    it('closes the broadcast from the stored count once nothing is left pending', async () => {
+      // This run's only send fails, but earlier runs sent 5.
+      sendTemplateMessage.mockRejectedValue(new Error('boom'));
+      const { db, writes } = makeDb({
+        broadcasts: { rows: [{ sent_count: 5 }] },
+        broadcast_recipients: { rows: [] },
+      });
+
+      await deliverBroadcast(db, plan(1));
+
+      const [final] = statusWrites(writes);
+      expect(final.values.status).toBe('sent');
+      expect(final.filters).toContainEqual(['status', 'sending']);
+      expect(final.filters).toContainEqual(['started_at', '2026-12-11T00:00:00.000Z']);
+    });
+  });
+
+  describe('settleBroadcastRun', () => {
+    it('pauses rather than closes when it cannot tell what is left', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { db, writes } = makeDb({});
+      const failing = new Proxy(db, {
+        get(target, key) {
+          if (key !== 'from') return Reflect.get(target, key);
+          return (table: string) => {
+            const chain = target.from(table);
+            if (table !== 'broadcast_recipients') return chain;
+            return { ...chain, select: () => ({ eq: () => ({ eq: async () => ({ count: null, error: { message: 'down' } }) }) }) };
+          };
+        },
+      });
+
+      expect(await settleBroadcastRun(failing, { broadcastId: 'b-1' }, 0)).toBe('paused');
+      expect(statusWrites(writes)).toHaveLength(0);
+      expect(leaseWrites(writes)).toHaveLength(1);
+      expect(error).toHaveBeenCalled();
+    });
+  });
+
+  describe('planBroadcastSend', () => {
+    it('plans only one run’s worth of rows; the cron plans the rest', async () => {
+      const { db } = makeDb({
+        broadcasts: { rows: [sentBroadcast({ status: 'sending' })] },
+        broadcast_recipients: {
+          rows: Array.from({ length: 8 }, (_, i) => pendingRow({ id: `rec-${i}` })),
+        },
+        whatsapp_config: { rows: [CONFIG_ROW] },
+        message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
+      });
+
+      const planned = await planBroadcastSend(db, 'acc', 'b-1');
+
+      // BATCH_MAX_ROWS is mocked to 5 in this file.
+      expect(planned.planned.map((p) => p.recipientRowId)).toEqual(
+        ['rec-0', 'rec-1', 'rec-2', 'rec-3', 'rec-4']
+      );
+    });
+
+    it('plans every row in continuous mode', async () => {
+      process.env.BROADCAST_DELIVERY_MODE = 'continuous';
+      const { db } = makeDb({
+        broadcasts: { rows: [sentBroadcast({ status: 'sending' })] },
+        broadcast_recipients: {
+          rows: Array.from({ length: 8 }, (_, i) => pendingRow({ id: `rec-${i}` })),
+        },
+        whatsapp_config: { rows: [CONFIG_ROW] },
+        message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
+      });
+
+      expect((await planBroadcastSend(db, 'acc', 'b-1')).planned).toHaveLength(8);
+    });
+  });
+
+  describe('continuing a stalled broadcast', () => {
+    const stalled = (msAgo = 120_000) => ({
+      id: 'b-1',
+      account_id: 'acc',
+      send_lease_until: new Date(Date.now() - msAgo).toISOString(),
+    });
+
+    function resumeDb(over: Record<string, Fixture> = {}) {
+      return makeDb({
+        broadcasts: {
+          rows: [sentBroadcast({ status: 'sending', started_at: '2026-12-11T00:00:00.000Z' })],
+        },
+        broadcast_recipients: {
+          rows: [
+            pendingRow({ id: 'rec-1', attempt_count: 2 }),
+            pendingRow({ id: 'rec-2', attempt_count: 1 }),
+          ],
+        },
+        whatsapp_config: { rows: [CONFIG_ROW] },
+        message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
+        ...over,
+      });
+    }
+
+    it('finds sending broadcasts whose lease ran out, longest waiting first', async () => {
+      const { db } = makeDb({
+        broadcasts: {
+          rows: [
+            { id: 'old', status: 'sending', send_lease_until: '2026-12-11T00:00:00.000Z' },
+            { id: 'held', status: 'sending', send_lease_until: '2999-01-01T00:00:00.000Z' },
+            { id: 'legacy', status: 'sending', send_lease_until: null },
+          ],
+        },
+      });
+
+      expect((await findStalledBroadcasts(db, 10)).map((b) => b.id)).toEqual(['old']);
+    });
+
+    it('takes the lease, fails rows a dead run had claimed, and plans the rest without a new attempt', async () => {
+      const { db, writes } = resumeDb();
+
+      const next = await planBroadcastResume(db, stalled());
+
+      const [lease] = leaseWrites(writes);
+      expect(lease.filters).toContainEqual(['send_lease_until <', expect.any(String)]);
+      const interrupted = writes.find((w) => w.table === 'broadcast_recipients' &&
+        w.filters.some(([c]) => c === 'dispatch_started_at not is'))!;
+      expect(interrupted.values).toMatchObject({ status: 'failed', dispatch_started_at: null });
+      expect(interrupted.values.error_message).toMatch(/may already have gone out/);
+      expect(interrupted.filters).toContainEqual(['status', 'pending']);
+      // Never resent automatically: the plan holds only rows still pending
+      // and unclaimed, each at its stored attempt number.
+      expect(next!.planned.map((p) => [p.recipientRowId, p.attemptCount])).toEqual([
+        ['rec-1', 2],
+        ['rec-2', 1],
+      ]);
+      expect(writes.some((w) => w.table === 'broadcast_recipients' &&
+        'attempt_count' in w.values)).toBe(false);
+      expect(next!.runStartedAt).toBe('2026-12-11T00:00:00.000Z');
+    });
+
+    it('does nothing when another tick took the lease first', async () => {
+      const { db, writes } = resumeDb({ broadcasts: { onUpdate: () => [] } });
+
+      expect(await planBroadcastResume(db, stalled())).toBeNull();
+      expect(writes.filter((w) => w.table === 'broadcast_recipients')).toHaveLength(0);
+    });
+
+    it('closes a broadcast paused longer than the late limit instead of sending at a surprising time', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      process.env.BROADCAST_MAX_LATE_HOURS = '1';
+      const { db, writes } = resumeDb({
+        broadcasts: { rows: [sentBroadcast({ status: 'sending', sent_count: 3 })] },
+      });
+
+      try {
+        expect(await planBroadcastResume(db, stalled(2 * 3_600_000))).toBeNull();
+      } finally {
+        delete process.env.BROADCAST_MAX_LATE_HOURS;
+      }
+
+      expect(sendTemplateMessage).not.toHaveBeenCalled();
+      const failed = writes.find((w) => w.table === 'broadcast_recipients' && w.values.status === 'failed')!;
+      expect(failed.values.error_message).toMatch(/paused for too long/);
+      // Every pending row, claimed or not: no run owns them any more.
+      expect(failed.filters.find(([c]) => c === 'dispatch_started_at not is')).toBeUndefined();
+      expect(statusWrites(writes).at(-1)!.values.status).toBe('sent');
+    });
+
+    it('returns nothing for a broadcast stopped since the scan', async () => {
+      const { db } = resumeDb({ broadcasts: { rows: [sentBroadcast({ status: 'sent' })] } });
+
+      expect(await planBroadcastResume(db, stalled())).toBeNull();
+    });
+
+    it('fails what is left with the reason and closes it when it cannot be planned', async () => {
+      const { db, writes } = resumeDb({ whatsapp_config: { rows: [] } });
+
+      await expect(planBroadcastResume(db, stalled())).rejects.toBeInstanceOf(Error);
+
+      const failed = writes.filter((w) => w.table === 'broadcast_recipients' && w.values.status === 'failed');
+      expect(failed.at(-1)!.filters.find(([c]) => c === 'dispatch_started_at not is')).toBeUndefined();
+      expect(statusWrites(writes)).toHaveLength(1);
+    });
+
+    it('pauses without planning when the claimed rows cannot be failed, so none is sent twice', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { db, writes } = resumeDb({
+        broadcast_recipients: {
+          rows: [pendingRow()],
+          updateError: () => ({ message: 'db hiccup' }),
+        },
+      });
+
+      expect(await planBroadcastResume(db, stalled())).toBeNull();
+      expect(error).toHaveBeenCalled();
+      expect(statusWrites(writes)).toHaveLength(0);
+      // Taken, then let go for the next tick.
+      expect(leaseWrites(writes)).toHaveLength(2);
+    });
+  });
+});
+
+describe('planBroadcastRetry claims', () => {
+  it('claims rows with stored params in batches per attempt number, and stores resolved params on the rest', async () => {
+    const stored = Array.from({ length: 150 }, (_, i) =>
+      failedRow({ id: `s-${i}`, contact_id: `c-s${i}`, template_params: ['A', '1'],
+        contact: { id: `c-s${i}`, phone: '14155550123', name: 'A' } }));
+    const { db, writes } = makeDb({
+      broadcasts: {
+        rows: [sentBroadcast({ template_variables: { '1': { type: 'field', value: 'name' }, '2': { type: 'static', value: 'x' } } })],
+      },
+      broadcast_recipients: {
+        rows: [
+          ...stored,
+          failedRow({ id: 'second', contact_id: 'c-2', attempt_count: 2, template_params: ['B', '2'] }),
+          failedRow({ id: 'legacy', contact_id: 'c-3', attempt_count: null, template_params: ['C', '3'] }),
+          failedRow({ id: 'unresolved', contact_id: 'c-4', template_params: null,
+            contact: { id: 'c-4', phone: '14155550123', name: 'Dee' } }),
+        ],
+      },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      message_templates: { rows: [TEMPLATE_ROW] },
+      contact_custom_values: { rows: [] },
+    });
+
+    const result = await planBroadcastRetry(db, 'acc', 'b-1');
+
+    const claims = writes.filter((w) => w.table === 'broadcast_recipients' && w.values.status === 'pending');
+    const batched = claims.filter((w) => Array.isArray(w.filters.find(([c]) => c === 'id')![1]));
+    // 150 attempt-1 rows in two requests, one for attempt 2, one for no number.
+    expect(batched.map((w) => (w.filters.find(([c]) => c === 'id')![1] as string[]).length))
+      .toEqual([100, 50, 1, 1]);
+    for (const claim of batched) expect(claim.filters).toContainEqual(['status', 'failed']);
+    expect(batched[0].filters).toContainEqual(['attempt_count', 1]);
+    expect(batched[0].values.attempt_count).toBe(2);
+    expect(batched[2].filters).toContainEqual(['attempt_count', 2]);
+    expect(batched[2].values.attempt_count).toBe(3);
+    expect(batched[3].filters).toContainEqual(['attempt_count is', null]);
+    expect(batched[3].values.attempt_count).toBe(2);
+    // Resolved here, so stored on the row for a later batched run.
+    const single = claims.find((w) => w.filters.some(([c, v]) => c === 'id' && v === 'unresolved'))!;
+    expect(single.values.template_params).toEqual(['Dee', 'x']);
+
+    expect(result.planned).toHaveLength(153);
+    expect(result.planned.find((p) => p.recipientRowId === 'second')).toMatchObject({
+      attemptCount: 3, params: ['B', '2'],
+    });
+    // Planned in the order the rows were read.
+    expect(result.planned[0].recipientRowId).toBe('s-0');
+  });
+
+  it('plans only the rows its batch claim actually won', async () => {
+    const { db } = makeDb({
+      broadcasts: { rows: [sentBroadcast()] },
+      broadcast_recipients: {
+        rows: [
+          failedRow({ id: 'a', template_params: ['A', '1'] }),
+          failedRow({ id: 'b', contact_id: 'c-2', template_params: ['B', '2'] }),
+        ],
+        onUpdate: (filters) => {
+          const ids = filters.find(([c]) => c === 'id')?.[1];
+          return Array.isArray(ids) ? [{ id: 'b' }] : [{ id: 'b-1' }];
+        },
+      },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      message_templates: { rows: [TEMPLATE_ROW] },
+    });
+
+    const result = await planBroadcastRetry(db, 'acc', 'b-1');
+
+    expect(result.planned.map((p) => p.recipientRowId)).toEqual(['b']);
   });
 });

@@ -242,9 +242,13 @@ curl -X POST https://your-crm.example.com/api/v1/broadcasts \
 ```
 
 There is no hard cap on `recipients` — a broadcast larger than one
-delivery pass can drain is accepted in full. What one pass can't send is
-marked `failed` and is **not** retried automatically — poll `GET
-/api/v1/broadcasts/{id}` for progress, and call the retry endpoint
+delivery run can send is accepted in full. What happens to the rest
+depends on `BROADCAST_DELIVERY_MODE` (see `.env.local.example`): with
+batched delivery (the default on Vercel) the broadcast stays `sending`
+and the broadcast cron sends the rest in the following minutes; with
+continuous delivery (the default elsewhere) what one run can't send is
+marked `failed` and is **not** retried automatically. Either way, poll
+`GET /api/v1/broadcasts/{id}` for progress, and call the retry endpoint
 below once it settles to send whatever is still outstanding. The
 account's own messaging limit with Meta — 250, 2,000, 10,000,
 100,000, or unlimited, depending on the account's tier — is the real

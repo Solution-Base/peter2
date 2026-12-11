@@ -14,7 +14,8 @@
 // ============================================================
 
 /**
- * The execution ceiling every fan-out route declares.
+ * The execution ceiling every fan-out route declares: 300 seconds, the
+ * most Vercel Hobby allows (the paid plans allow more, so 300 fits all).
  *
  * ⚠️ Next statically analyzes route segment config: `export const
  * maxDuration` MUST be a literal in each route file. An imported
@@ -24,19 +25,20 @@
  * literal matches this constant, which is what actually keeps them in
  * sync.
  *
- * This is a *declaration*, not an enforcement mechanism. Next writes it
- * into build-output metadata and the deployment platform decides what
- * to do with it (Vercel clamps it to the plan ceiling; a self-hosted
- * `next start` ignores it entirely, since no platform layer reads the
- * build output). See DELIVER_BUDGET_MS.
+ * This is a *declaration*, not an enforcement mechanism. Vercel stops
+ * the function at this limit, counted from the start of the request
+ * (including its `after()` work). A self-hosted `next start` ignores it
+ * entirely, since no platform layer reads the build output. Which of the
+ * two the send loop plans for is `BROADCAST_DELIVERY_MODE` (see
+ * lib/broadcasts/delivery-mode.ts).
  *
  * MUST be mirrored in each route file as a literal, not an import:
  * export const maxDuration = [ROUTE_MAX_DURATION_SECONDS]; // in each route file
  */
-export const ROUTE_MAX_DURATION_SECONDS = 43_200;
+export const ROUTE_MAX_DURATION_SECONDS = 300;
 
 /**
- * Tail of the duration budget reserved for DB writes rather than sends.
+ * Tail of the continuous budget reserved for DB writes rather than sends.
  *
  * When the deadline hits, `deliverBroadcast` still has to stamp every
  * unreached recipient row as failed. That work needs to finish inside
@@ -45,19 +47,48 @@ export const ROUTE_MAX_DURATION_SECONDS = 43_200;
 export const DELIVERY_WRITE_RESERVE_MS = 10_000;
 
 /**
- * Deadline for the send loop — derived from the route ceiling rather
- * than hard-coded, so raising `ROUTE_MAX_DURATION_SECONDS` actually
- * grants the fan-out more time instead of silently doing nothing.
+ * How long one continuous run may last. Continuous delivery is for a
+ * server that runs the work to the end (Docker, `next start`), where
+ * `maxDuration` is not enforced, so this is the app's own ceiling.
+ */
+export const CONTINUOUS_RUN_SECONDS = 43_200;
+
+/**
+ * Deadline for a continuous send loop.
  *
  * Rows not reached before this are marked `failed` with an explicit
- * message rather than being stranded in `pending` — `pending` is a dead
- * end in this schema (invisible in the funnel, unreachable by retry),
- * `failed` is recoverable. That recovery property, not the timeout, is
- * the reason this guard exists: a process restart mid-fan-out strands
- * rows the same way a platform timeout does.
+ * message rather than being stranded in `pending` — in continuous mode
+ * nothing picks a `pending` row back up, while `failed` is recoverable
+ * by retry.
  */
 export const DELIVER_BUDGET_MS =
-  ROUTE_MAX_DURATION_SECONDS * 1000 - DELIVERY_WRITE_RESERVE_MS;
+  CONTINUOUS_RUN_SECONDS * 1000 - DELIVERY_WRITE_RESERVE_MS;
+
+/**
+ * Part of the route ceiling a batched run leaves unused for sending. It
+ * covers the planning done before `after()` starts the send loop (the
+ * budget is counted from the request's start), Meta requests still in
+ * flight at the deadline (META_SEND_TIMEOUT_MS) and the closing writes.
+ */
+export const BATCH_RESERVE_MS = 60_000;
+
+/** Deadline for a batched send loop, counted from the request's start. */
+export const BATCH_DELIVER_BUDGET_MS =
+  ROUTE_MAX_DURATION_SECONDS * 1000 - BATCH_RESERVE_MS;
+
+/**
+ * How long a batched run holds `broadcasts.send_lease_until`. Longer than
+ * the route ceiling, so the lease always outlives the run that holds it:
+ * a run the platform kills is only picked back up once it is surely gone.
+ */
+export const SEND_LEASE_MS = ROUTE_MAX_DURATION_SECONDS * 1000 + 30_000;
+
+/**
+ * Most pending recipients one batched run plans. 240 seconds at 80
+ * messages per second (Meta's standard throughput) is 19,200. A faster
+ * number sends this many and the next run, a minute later, goes on.
+ */
+export const BATCH_MAX_ROWS = 20_000;
 
 export const MAX_IN_FLIGHT = 2_000;
 export const META_SEND_TIMEOUT_MS = 10_000;

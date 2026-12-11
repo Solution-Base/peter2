@@ -91,6 +91,11 @@ deployment is genuinely silent, because nothing is going wrong.
   `BROADCAST_MAX_LATE_HOURS` (default 1) late is not sent: it goes back
   to draft with its recipients, so an outage can't send old broadcasts at
   a surprising time.
+- Broadcasts are sent in one continuous run on Docker by default. Set
+  `BROADCAST_DELIVERY_MODE=batched` to send them in runs of about four
+  minutes that the same cron continues every minute (needs migration
+  079); then a broadcast cut off by a restart is continued too. On
+  Vercel `batched` is the default. See `.env.local.example`.
 - Automation Wait steps and flows are not set up by the app. Point an
   external scheduler at `GET /api/automations/cron` and
   `GET /api/flows/cron`, sending the same secret in the `x-cron-secret`

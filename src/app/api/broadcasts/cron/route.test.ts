@@ -12,12 +12,16 @@ vi.mock('@/lib/broadcasts/process-template-review', () => ({ processWaitingTempl
 
 const planBroadcastStart = vi.hoisted(() => vi.fn());
 const deliverBroadcast = vi.hoisted(() => vi.fn());
-const finalizeBroadcastStatus = vi.hoisted(() => vi.fn());
+const settleBroadcastRun = vi.hoisted(() => vi.fn());
+const findStalledBroadcasts = vi.hoisted(() => vi.fn());
+const planBroadcastResume = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/whatsapp/broadcast-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-core')>()),
   planBroadcastStart,
   deliverBroadcast,
-  finalizeBroadcastStatus,
+  settleBroadcastRun,
+  findStalledBroadcasts,
+  planBroadcastResume,
 }));
 
 // The route first moves late broadcasts back to draft with
@@ -73,6 +77,12 @@ beforeEach(() => {
   });
   planBroadcastStart.mockReset();
   planBroadcastStart.mockResolvedValue(plan(2));
+  findStalledBroadcasts.mockReset();
+  findStalledBroadcasts.mockResolvedValue([]);
+  planBroadcastResume.mockReset();
+  after.mockReset();
+  deliverBroadcast.mockReset();
+  settleBroadcastRun.mockReset();
 });
 
 afterEach(() => {
@@ -104,7 +114,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 2, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 2, skipped: 0, continued: 0 });
     // Each claim carries the scan's own time, so a schedule moved later
     // after the scan is not started.
     const scanTime = filters.find(([op, col]) => op === 'lte' && col === 'scheduled_at')![2];
@@ -140,7 +150,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 0, skipped: 2 });
+    expect(await res.json()).toEqual({ started: 0, skipped: 2, continued: 0 });
     // Its time stays, so the broadcast page can say when it was due.
     expect(updates).toEqual([{ status: 'draft' }]);
     // Only a still-scheduled row older than the cutoff is touched.
@@ -157,7 +167,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, continued: 0 });
     expect(error).toHaveBeenCalled();
   });
 
@@ -176,7 +186,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, continued: 0 });
     expect(error).not.toHaveBeenCalled();
   });
 
@@ -193,7 +203,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, continued: 0 });
     expect(error).toHaveBeenCalled();
   });
 
@@ -203,10 +213,88 @@ describe('GET /api/broadcasts/cron', () => {
 
     await GET(request('shh'));
 
-    expect(finalizeBroadcastStatus).toHaveBeenCalledWith(admin, 'b-1', 0);
+    expect(settleBroadcastRun).toHaveBeenCalledWith(admin, expect.objectContaining({ planned: [] }), 0);
+    // Only the template recheck runs after the response.
     expect(after).toHaveBeenCalledTimes(1);
     await after.mock.calls[0][0]();
-    expect(processWaitingTemplates).toHaveBeenCalledWith(admin);
+    expect(processWaitingTemplates).toHaveBeenCalledWith(admin, { requestStartedAt: expect.any(Number) });
+  });
+
+  it('measures every fan-out from the start of the request', async () => {
+    due = { data: [{ id: 'b-1', account_id: 'acc-1' }], error: null };
+    const before = Date.now();
+
+    await GET(request('shh'));
+    await after.mock.calls[0][0]();
+
+    const [, , opts] = deliverBroadcast.mock.calls[0];
+    expect(opts.requestStartedAt).toBeGreaterThanOrEqual(before);
+    expect(opts.requestStartedAt).toBeLessThanOrEqual(Date.now());
+  });
+
+  describe('continuing batched broadcasts', () => {
+    const stalled = (id: string) => ({
+      id,
+      account_id: 'acc-1',
+      send_lease_until: new Date(Date.now() - 1_000).toISOString(),
+    });
+
+    it('sends the next batch of each broadcast whose lease ran out, already holding the lease', async () => {
+      const rows = [stalled('s-1'), stalled('s-2')];
+      findStalledBroadcasts.mockResolvedValue(rows);
+      planBroadcastResume.mockImplementation(async (_db, row) => ({ ...plan(3), broadcastId: row.id }));
+
+      const res = await GET(request('shh'));
+
+      expect(await res.json()).toEqual({ started: 0, skipped: 0, continued: 2 });
+      expect(findStalledBroadcasts).toHaveBeenCalledWith(admin, 10);
+      expect(planBroadcastResume).toHaveBeenCalledWith(admin, rows[0]);
+      // Two batches, then the template recheck.
+      expect(after).toHaveBeenCalledTimes(3);
+      for (const [callback] of after.mock.calls) await callback();
+      expect(deliverBroadcast).toHaveBeenCalledWith(
+        admin,
+        expect.objectContaining({ broadcastId: 's-1' }),
+        expect.objectContaining({ leaseHeld: true, requestStartedAt: expect.any(Number) })
+      );
+    });
+
+    it('skips one another tick took or that was closed, and settles one with nothing left to plan', async () => {
+      findStalledBroadcasts.mockResolvedValue([stalled('s-1'), stalled('s-2')]);
+      planBroadcastResume.mockResolvedValueOnce(null).mockResolvedValueOnce(plan(0));
+
+      const res = await GET(request('shh'));
+
+      expect(await res.json()).toEqual({ started: 0, skipped: 0, continued: 1 });
+      // Only the template recheck.
+      expect(after).toHaveBeenCalledTimes(1);
+      expect(settleBroadcastRun).toHaveBeenCalledWith(admin, expect.objectContaining({ planned: [] }), 0);
+    });
+
+    it('keeps going after one fails to continue, and logs it', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      findStalledBroadcasts.mockResolvedValue([stalled('s-1'), stalled('s-2')]);
+      planBroadcastResume.mockRejectedValueOnce(new Error('boom')).mockResolvedValueOnce(plan(1));
+
+      const res = await GET(request('shh'));
+
+      expect(await res.json()).toEqual({ started: 0, skipped: 0, continued: 1 });
+      expect(error).toHaveBeenCalled();
+      // One batch, then the template recheck.
+      expect(after).toHaveBeenCalledTimes(2);
+    });
+
+    it('still answers for the started ones when the continue scan fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      due = { data: [{ id: 'b-1', account_id: 'acc-1' }], error: null };
+      findStalledBroadcasts.mockRejectedValue(new Error('db down'));
+
+      const res = await GET(request('shh'));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ started: 1, skipped: 0, continued: 0 });
+      expect(error).toHaveBeenCalled();
+    });
   });
 
   it('500s when the due list cannot be read', async () => {

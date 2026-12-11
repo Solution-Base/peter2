@@ -33,8 +33,13 @@ import {
   RATE_LIMITS,
 } from '@/lib/rate-limit';
 
-// Immediate approvals run the same delivery loop as the start and webhook routes.
-export const maxDuration = 43_200;
+// Immediate approvals run the same delivery loop as the start and webhook
+// routes, inside the `after()` below, so the same limit applies.
+//
+// MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
+// (literal required — see the note there). Enforced by
+// broadcast-limits.test.ts.
+export const maxDuration = 300;
 
 type RequestBody =
   | { action: 'activate'; total?: number; scheduledAt?: string }
@@ -54,6 +59,7 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestStartedAt = Date.now();
   try {
     const body = (await request.json().catch(() => null)) as RequestBody | null;
     if (!body || !['activate', 'confirm', 'replace'].includes(body.action))
@@ -279,7 +285,7 @@ export async function POST(
       submitId = body.draftId;
     }
     if (submitId) await submitCatalogDraft(db, accountId, submitId);
-    after(() => processReviewById(supabaseAdmin(), accountId, id));
+    after(() => processReviewById(supabaseAdmin(), accountId, id, { requestStartedAt }));
     return NextResponse.json({ id }, { status: 202 });
   } catch (error) {
     return toErrorResponse(error);

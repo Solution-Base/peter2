@@ -3,9 +3,16 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BATCH_DELIVER_BUDGET_MS,
+  BATCH_MAX_ROWS,
+  BATCH_RESERVE_MS,
+  CONTINUOUS_RUN_SECONDS,
   DELIVER_BUDGET_MS,
   DELIVERY_WRITE_RESERVE_MS,
+  META_SEND_TIMEOUT_MS,
   ROUTE_MAX_DURATION_SECONDS,
+  SEND_LEASE_MS,
+  getBroadcastSpeedLimit,
   getSendPacing,
   recipientLimitForTier,
 } from './broadcast-limits';
@@ -62,21 +69,51 @@ describe('maxDuration mirrors ROUTE_MAX_DURATION_SECONDS', () => {
   });
 });
 
-describe('DELIVER_BUDGET_MS follows the route ceiling', () => {
-  it('is derived from ROUTE_MAX_DURATION_SECONDS, not hard-coded', () => {
+describe('ROUTE_MAX_DURATION_SECONDS', () => {
+  it('fits Vercel Hobby, whose functions may run at most 300 seconds', () => {
+    expect(ROUTE_MAX_DURATION_SECONDS).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('continuous delivery budget', () => {
+  it('is the continuous run ceiling minus the write reserve', () => {
     expect(DELIVER_BUDGET_MS).toBe(
-      ROUTE_MAX_DURATION_SECONDS * 1000 - DELIVERY_WRITE_RESERVE_MS
+      CONTINUOUS_RUN_SECONDS * 1000 - DELIVERY_WRITE_RESERVE_MS
     );
   });
 
-  it('leaves the invocation time to write its remaining rows', () => {
+  it('leaves the run time to write its remaining rows', () => {
     expect(DELIVERY_WRITE_RESERVE_MS).toBeGreaterThan(0);
-    expect(DELIVER_BUDGET_MS).toBeLessThan(ROUTE_MAX_DURATION_SECONDS * 1000);
+    expect(DELIVER_BUDGET_MS).toBeLessThan(CONTINUOUS_RUN_SECONDS * 1000);
   });
 
   it('still leaves a usable send window', () => {
     expect(DELIVER_BUDGET_MS).toBeGreaterThan(0);
     expect(DEFAULT_RECIPIENT_LIMIT).toBeGreaterThan(0);
+  });
+});
+
+describe('batched delivery budget', () => {
+  it('is derived from the route ceiling, so the platform never cuts a run off', () => {
+    expect(BATCH_DELIVER_BUDGET_MS).toBe(
+      ROUTE_MAX_DURATION_SECONDS * 1000 - BATCH_RESERVE_MS
+    );
+    expect(BATCH_DELIVER_BUDGET_MS).toBeGreaterThan(0);
+  });
+
+  it('leaves room for requests still with Meta at the deadline, and the closing writes', () => {
+    expect(BATCH_RESERVE_MS).toBeGreaterThan(META_SEND_TIMEOUT_MS * 2);
+  });
+
+  it('holds the send lease longer than any run can last', () => {
+    expect(SEND_LEASE_MS).toBeGreaterThan(ROUTE_MAX_DURATION_SECONDS * 1000);
+  });
+
+  it('plans at least what a run can send at standard throughput', () => {
+    const standard = getBroadcastSpeedLimit('STANDARD').maxMps;
+    expect(BATCH_MAX_ROWS).toBeGreaterThanOrEqual(
+      (BATCH_DELIVER_BUDGET_MS / 1000) * standard
+    );
   });
 });
 

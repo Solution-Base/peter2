@@ -31,8 +31,11 @@ import { uploadMediaFromUrl } from '@/lib/whatsapp/media-upload';
 import { isHeaderMediaKind, type HeaderMediaKind } from '@/lib/media-specs';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
+  BATCH_DELIVER_BUDGET_MS,
+  BATCH_MAX_ROWS,
   DELIVER_BUDGET_MS,
   DISPATCH_STALE_MS,
+  SEND_LEASE_MS,
   getSendPacing,
   MAX_IN_FLIGHT,
   META_SEND_TIMEOUT_MS,
@@ -59,6 +62,7 @@ import {
   type VariableMapping,
 } from '@/lib/broadcasts/variables';
 import { createLogger } from '@/lib/log';
+import { getBroadcastDeliveryMode } from '@/lib/broadcasts/delivery-mode';
 
 const log = createLogger('broadcast');
 
@@ -155,6 +159,9 @@ export interface BroadcastPlan {
    */
   remaining?: number;
 }
+
+/** Rows one retry claim request covers (ids go in the URL, so keep it modest). */
+const CLAIM_BATCH_SIZE = 100;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -378,12 +385,11 @@ export async function createBroadcast(
   }
 
   // No cap on recipient count here. A broadcast larger than one
-  // delivery pass can get through no longer needs to be rejected up
-  // front: planBroadcastSend now claims every 'pending' row regardless
-  // of count, deliverBroadcast sends as many as its time budget allows
-  // and writes the rest back to 'failed', and the normal retry path
-  // picks those up from there — the same mechanism that already
-  // handles a broadcast failing partway through for any other reason.
+  // delivery run can get through no longer needs to be rejected up
+  // front: deliverBroadcast sends as many as its time budget allows.
+  // With batched delivery the broadcast cron sends the rest in later
+  // runs; with continuous delivery the rest is written back to
+  // 'failed', and the normal retry path picks those up from there.
 
   // Meta credentials + template row (fail fast before anything is
   // persisted or sent).
@@ -654,8 +660,8 @@ export async function planBroadcastRetry(
   // is no ceiling here on purpose — the thing that bounds how many
   // rows a single call can actually *send* is deliverBroadcast's own
   // time budget, not how many this claims; anything not sent within
-  // that budget is written back to 'failed' for the next retry, so
-  // capping the claim only adds an extra retry pass, not correctness.
+  // that budget is continued by the cron (batched) or written back to
+  // 'failed' for the next retry (continuous).
   // `id` breaks `created_at` ties (a bulk insert stamps its whole batch
   // with one timestamp) so paging is deterministic.
   const {
@@ -790,41 +796,84 @@ export async function planBroadcastRetry(
     ? { headerMediaId }
     : undefined;
 
-  // Claim: compare-and-set on status. Only rows we actually win are
-  // planned, so concurrent retries can't double-send.
-  const planned: PlannedRecipient[] = [];
+  // Claim: compare-and-set on status and attempt number. Only rows we
+  // actually win are planned, so concurrent retries can't double-send.
+  //
+  // Rows that already carry their params are claimed in batches, one
+  // request per CLAIM_BATCH_SIZE rows of the same attempt number, so a
+  // large retry fits inside a short (Vercel) request. Rows whose params
+  // are resolved here are claimed one by one, with the resolved params
+  // stored on the row so a later batched run can send them as they are.
   const claimedAt = new Date().toISOString();
+  const claimed = new Map<string, { attemptCount: number; params: string[] }>();
+  const groups = new Map<number | null, FailedRecipientRow[]>();
   for (const row of sendable) {
-    const contact = row.contact!;
-    const attemptCount = (row.attempt_count ?? 1) + 1;
-    const params = Array.isArray(row.template_params)
-      ? (row.template_params as string[])
-      : templateVariables
+    if (!Array.isArray(row.template_params)) {
+      const contact = row.contact!;
+      const attemptCount = (row.attempt_count ?? 1) + 1;
+      const params = templateVariables
         ? resolveVariables(templateVariables, contact, customValues.get(contact.id))
         : [];
-
-    const { data: claimed, error: claimErr } = await db
-      .from('broadcast_recipients')
-      .update({
-        status: 'pending',
-        error_message: null,
-        attempt_count: attemptCount,
-        last_attempt_at: claimedAt,
-      })
-      .eq('id', row.id)
-      .eq('status', 'failed')
-      .select('id');
-    if (claimErr) {
-      console.error('[broadcast-core] retry claim error:', claimErr);
+      const { data: won, error: claimErr } = await db
+        .from('broadcast_recipients')
+        .update({
+          status: 'pending',
+          error_message: null,
+          attempt_count: attemptCount,
+          last_attempt_at: claimedAt,
+          template_params: params,
+        })
+        .eq('id', row.id)
+        .eq('status', 'failed')
+        .select('id');
+      if (claimErr) {
+        console.error('[broadcast-core] retry claim error:', claimErr);
+        continue;
+      }
+      if (won?.length) claimed.set(row.id, { attemptCount, params });
       continue;
     }
-    if (!claimed || claimed.length === 0) continue; // lost the race
+    const key = row.attempt_count ?? null;
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  for (const [stored, rowsInGroup] of groups) {
+    const attemptCount = (stored ?? 1) + 1;
+    for (let i = 0; i < rowsInGroup.length; i += CLAIM_BATCH_SIZE) {
+      const batch = rowsInGroup.slice(i, i + CLAIM_BATCH_SIZE);
+      let claim = db
+        .from('broadcast_recipients')
+        .update({
+          status: 'pending',
+          error_message: null,
+          attempt_count: attemptCount,
+          last_attempt_at: claimedAt,
+        })
+        .in('id', batch.map((row) => row.id))
+        .eq('status', 'failed');
+      claim = stored === null ? claim.is('attempt_count', null) : claim.eq('attempt_count', stored);
+      const { data: won, error: claimErr } = await claim.select('id');
+      if (claimErr) {
+        console.error('[broadcast-core] retry claim error:', claimErr);
+        continue;
+      }
+      const wonIds = new Set((won ?? []).map((r) => r.id as string));
+      for (const row of batch) {
+        if (wonIds.has(row.id)) {
+          claimed.set(row.id, { attemptCount, params: row.template_params as string[] });
+        }
+      }
+    }
+  }
 
+  const planned: PlannedRecipient[] = [];
+  for (const row of sendable) {
+    const claim = claimed.get(row.id);
+    if (!claim) continue; // lost the race
     planned.push({
       recipientRowId: row.id,
-      attemptCount,
-      phone: contact.phone as string,
-      params,
+      attemptCount: claim.attemptCount,
+      phone: row.contact!.phone as string,
+      params: claim.params,
       ...((messageParams || row.template_header_text != null || row.template_button_params != null) ? {
         messageParams: {
           ...messageParams,
@@ -923,21 +972,25 @@ export async function planBroadcastSend(
   // Paged for the same reason noted in planBroadcastRetry above: a plain
   // `.limit()` is clipped to the server's `max_rows`, so a broadcast
   // larger than that planned only its first 1,000 recipients and
-  // stranded the rest in 'pending' — a state nothing else ever picks
-  // back up (retry only reads 'failed' rows). Unbounded here for the
-  // same reason: any cap here reintroduces that exact stranding, just
-  // at a higher number.
+  // stranded the rest in 'pending'. A continuous run reads every row:
+  // nothing picks its leftover 'pending' rows back up. A batched run only
+  // reads what it can send before its deadline; the broadcast cron plans
+  // the rest in the next run (planBroadcastResume).
+  const maxRows =
+    getBroadcastDeliveryMode() === 'batched' ? BATCH_MAX_ROWS : undefined;
   const { rows: rawRows, error: rErr } = await fetchAllRows<
     Record<string, unknown>
-  >((from, to) =>
-    db
-      .from('broadcast_recipients')
-      .select('id, contact_id, attempt_count, template_params, template_header_text, template_button_params, contact:contacts(*)')
-      .eq('broadcast_id', broadcastId)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to)
+  >(
+    (from, to) =>
+      db
+        .from('broadcast_recipients')
+        .select('id, contact_id, attempt_count, template_params, template_header_text, template_button_params, contact:contacts(*)')
+        .eq('broadcast_id', broadcastId)
+        .eq('status', 'pending')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to),
+    { maxRows }
   );
   if (rErr) {
     console.error('[broadcast-core] send read recipients error:', rErr);
@@ -1230,6 +1283,17 @@ export async function stopBroadcast(
   await finalizeBroadcastStatus(db, broadcastId, 0, true, broadcast.started_at);
 }
 
+export interface DeliverOptions {
+  /**
+   * When the request running this fan-out began. Vercel's limit counts
+   * from the start of the request, `after()` work included, so a batched
+   * run's deadline is measured from here. Defaults to now.
+   */
+  requestStartedAt?: number;
+  /** The caller already holds the broadcast's send lease (the cron's resume). */
+  leaseHeld?: boolean;
+}
+
 /**
  * Fan out a {@link BroadcastPlan}: send each recipient's template
  * (phone-variant retry) and stamp its `broadcast_recipients` row.
@@ -1238,6 +1302,17 @@ export async function stopBroadcast(
  *
  * Sends overlap while their starts are spaced at the workspace speed,
  * capped by the live Meta tier and coexistence limit.
+ *
+ * `BROADCAST_DELIVERY_MODE` decides how long it runs:
+ *
+ * - continuous: until every planned row is sent, or DELIVER_BUDGET_MS;
+ *   rows not reached by then are failed so retry can resend them.
+ * - batched: under a send lease, until BATCH_DELIVER_BUDGET_MS after the
+ *   request began. Requests already with Meta finish and are recorded;
+ *   rows not reached stay 'pending' (attempt number unchanged), the lease
+ *   is let go, and the broadcast cron continues with the next run
+ *   ({@link planBroadcastResume}). Only the run that finds nothing left
+ *   pending closes the broadcast.
  *
  * The per-status count columns on `broadcasts` are owned by the DB
  * aggregate trigger (migrations 003/005): each recipient-row update
@@ -1248,22 +1323,42 @@ export async function stopBroadcast(
  */
 export async function deliverBroadcast(
   db: SupabaseClient,
-  plan: BroadcastPlan
+  plan: BroadcastPlan,
+  opts: DeliverOptions = {}
 ): Promise<void> {
+  const batched = getBroadcastDeliveryMode() === 'batched';
   let sentCount = 0;
   let superseded = false;
   let stopped = false;
   // Set when the reviewed template stopped being sendable mid-run.
   let awaitingTemplate = false;
+  // Batched only: the deadline came, so this run hands over to the next.
+  let outOfTime = false;
   const startedAt = Date.now();
+  const deadlineAt = batched
+    ? (opts.requestStartedAt ?? startedAt) + BATCH_DELIVER_BUDGET_MS
+    : startedAt + DELIVER_BUDGET_MS;
+  const expired = () => Date.now() >= deadlineAt;
   let lastStopCheck = startedAt;
   let nextRecipient = 0;
   let nextSendAt = 0;
   let turn = Promise.resolve();
 
-  async function deliverRecipient(recipient: PlannedRecipient, intervalMs: number) {
-    const expired = () => Date.now() - startedAt >= DELIVER_BUDGET_MS;
+  if (batched && !opts.leaseHeld) {
+    const lease = await takeSendLease(db, plan.broadcastId);
+    if (lease === 'lost') {
+      // Stopped already, or another run is sending this broadcast.
+      log.info('fan-out skipped, the broadcast is not free to send', {
+        broadcast: plan.broadcastId,
+      });
+      return;
+    }
+    // On 'error' send anyway: each row is still claimed on its own, so
+    // nothing can go out twice, and the run lets go of the lease at the
+    // end, which is what lets the cron continue it.
+  }
 
+  async function deliverRecipient(recipient: PlannedRecipient, intervalMs: number) {
     async function failUnclaimed(message: string) {
       await db.from('broadcast_recipients').update({
         status: 'failed',
@@ -1275,7 +1370,8 @@ export async function deliverBroadcast(
     }
 
     if (expired()) {
-      await failUnclaimed(SEND_WINDOW_ELAPSED);
+      if (batched) outOfTime = true;
+      else await failUnclaimed(SEND_WINDOW_ELAPSED);
       return;
     }
 
@@ -1324,6 +1420,8 @@ export async function deliverBroadcast(
     const variants = phoneVariants(toMetaPhone(recipient.phone));
     let sentMessageId: string | null = null;
     let lastError: string | null = null;
+    // Batched only: the deadline came before this row's turn to send.
+    let deferred = false;
     // The number we actually dialled — a trunk-prefix variant may win,
     // and that is what deserves recording, not the stored contact
     // number.
@@ -1355,7 +1453,8 @@ export async function deliverBroadcast(
           const wait = Math.ceil(nextSendAt - Date.now());
           if (wait > 0) await sleep(wait);
           if (expired()) {
-            lastError = SEND_WINDOW_ELAPSED;
+            if (batched) deferred = outOfTime = true;
+            else lastError = SEND_WINDOW_ELAPSED;
             return;
           }
           if (Date.now() - lastStopCheck >= STOP_CHECK_INTERVAL_MS) {
@@ -1400,6 +1499,15 @@ export async function deliverBroadcast(
       }
     }
 
+    if (deferred) {
+      // Nothing went to Meta for it in this run: hand the row back as it
+      // was, for the next run to send.
+      await db.from('broadcast_recipients').update({ dispatch_started_at: null })
+        .eq('id', recipient.recipientRowId).eq('attempt_count', recipient.attemptCount)
+        .eq('status', 'pending');
+      return;
+    }
+
     if (sentMessageId) sentCount++;
     await db.from('broadcast_recipients').update({
       ...(sentMessageId ? {
@@ -1433,10 +1541,11 @@ export async function deliverBroadcast(
       throughputLevel: throughput?.level,
       messagesPerSecond,
       workers,
+      mode: batched ? 'batched' : 'continuous',
     });
 
     const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
-      while (!superseded && nextRecipient < plan.planned.length) {
+      while (!superseded && !outOfTime && nextRecipient < plan.planned.length) {
         await deliverRecipient(plan.planned[nextRecipient++], intervalMs);
       }
     }));
@@ -1451,6 +1560,7 @@ export async function deliverBroadcast(
     // originally sent 90 of 100 and then fails all 10 retries has
     // sentCount === 0 here, and marking it 'failed' would erase the 90
     // successes from the UI. Use the trigger-maintained total instead.
+    // The same goes for every batched run, which only sees its own part.
     //
     // A superseded fan-out sets no status: a stop already did, or a newer
     // send is running and owns it.
@@ -1468,6 +1578,14 @@ export async function deliverBroadcast(
         log.info('fan-out paused for template review', { broadcast: plan.broadcastId, sent: sentCount });
       } else if (superseded) {
         log.info('fan-out superseded', { broadcast: plan.broadcastId, sent: sentCount });
+      } else if (batched) {
+        const outcome = await settleBroadcastRun(db, plan, sentCount);
+        log.info(outcome === 'paused' ? 'fan-out paused for the next run' : 'fan-out finished', {
+          broadcast: plan.broadcastId,
+          sent: sentCount,
+          of: plan.planned.length,
+          ms: Date.now() - startedAt,
+        });
       } else {
         await finalizeBroadcastStatus(db, plan.broadcastId, sentCount, plan.isRetry, plan.runStartedAt);
         log.info('fan-out finished', {
@@ -1483,6 +1601,159 @@ export async function deliverBroadcast(
         error
       );
     }
+  }
+}
+
+/**
+ * Take a sending broadcast's lease (`broadcasts.send_lease_until`, see
+ * migration 079) for one batched run: a compare-and-set, so two runs can't
+ * both hold it.
+ *
+ * A new run (start, retry, API) may take a lease that is unset or has run
+ * out. `expiredOnly` (the cron's resume) takes only one that has run out,
+ * so a broadcast started before batched delivery existed, which has none,
+ * is never picked up by surprise.
+ */
+export async function takeSendLease(
+  db: SupabaseClient,
+  broadcastId: string,
+  expiredOnly = false
+): Promise<'taken' | 'lost' | 'error'> {
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  let claim = db
+    .from('broadcasts')
+    .update({ send_lease_until: new Date(now + SEND_LEASE_MS).toISOString() })
+    .eq('id', broadcastId)
+    .eq('status', 'sending');
+  claim = expiredOnly
+    ? claim.lt('send_lease_until', nowIso)
+    : claim.or(`send_lease_until.is.null,send_lease_until.lt.${nowIso}`);
+  const { data, error } = await claim.select('id');
+  if (error) {
+    console.error('[broadcast-core] send lease error:', error);
+    return 'error';
+  }
+  return data?.length ? 'taken' : 'lost';
+}
+
+/**
+ * End a batched run: close the broadcast when nothing is left pending,
+ * otherwise let go of the lease (set it to now, so the next cron tick
+ * finds it run out) and leave the broadcast 'sending' for the next run.
+ */
+export async function settleBroadcastRun(
+  db: SupabaseClient,
+  plan: Pick<BroadcastPlan, 'broadcastId' | 'runStartedAt'>,
+  sentThisRun: number
+): Promise<'paused' | 'finished'> {
+  const { count, error } = await db
+    .from('broadcast_recipients')
+    .select('id', { count: 'exact', head: true })
+    .eq('broadcast_id', plan.broadcastId)
+    .eq('status', 'pending');
+  if (error || (count ?? 0) > 0) {
+    // On a failed count, pausing is the safe guess: the next run finds
+    // out what is left and closes the broadcast if it is nothing.
+    if (error) console.error('[broadcast-core] pending count error:', error);
+    await db
+      .from('broadcasts')
+      .update({ send_lease_until: new Date().toISOString() })
+      .eq('id', plan.broadcastId)
+      .eq('status', 'sending');
+    return 'paused';
+  }
+  await finalizeBroadcastStatus(db, plan.broadcastId, sentThisRun, true, plan.runStartedAt);
+  return 'finished';
+}
+
+/** A sending broadcast whose batched run ended or died. */
+export interface StalledBroadcast {
+  id: string;
+  account_id: string;
+  send_lease_until: string;
+}
+
+/** Sending broadcasts whose lease has run out, longest waiting first. */
+export async function findStalledBroadcasts(
+  db: SupabaseClient,
+  limit: number
+): Promise<StalledBroadcast[]> {
+  const { data, error } = await db
+    .from('broadcasts')
+    .select('id, account_id, send_lease_until')
+    .eq('status', 'sending')
+    .lt('send_lease_until', new Date().toISOString())
+    .order('send_lease_until', { ascending: true })
+    .limit(limit);
+  if (error) {
+    throw new BroadcastError('internal', `Failed to find broadcasts to continue: ${error.message}`, 500);
+  }
+  return (data ?? []) as StalledBroadcast[];
+}
+
+const PAUSED_TOO_LONG = 'Sending was paused for too long — retry to resume';
+const INTERRUPTED = 'Sending was interrupted, so this message may already have gone out';
+
+/**
+ * Continue a broadcast whose batched run ended or died (the cron calls
+ * this for each {@link findStalledBroadcasts} row). Returns the next
+ * run's plan, holding the lease, or null when there is nothing to send:
+ * another tick took it, or it was closed here.
+ *
+ * - The lease is taken first, so only one tick continues a broadcast.
+ * - A broadcast whose lease ran out longer ago than
+ *   `BROADCAST_MAX_LATE_HOURS` (the cron was down, say) is not continued
+ *   at a surprising time: its pending rows are failed for retry, and it
+ *   is closed.
+ * - Rows a dead run had already claimed may have reached Meta, so they
+ *   are failed with a note rather than sent again.
+ * - Rows not reached keep their attempt number: a pause is not an attempt.
+ */
+export async function planBroadcastResume(
+  db: SupabaseClient,
+  stalled: StalledBroadcast
+): Promise<BroadcastPlan | null> {
+  const lease = await takeSendLease(db, stalled.id, true);
+  if (lease !== 'taken') return null;
+
+  const failPending = (message: string, claimedOnly: boolean) => {
+    let update = db
+      .from('broadcast_recipients')
+      .update({ status: 'failed', error_message: message, dispatch_started_at: null })
+      .eq('broadcast_id', stalled.id)
+      .eq('status', 'pending');
+    if (claimedOnly) update = update.not('dispatch_started_at', 'is', null);
+    return update;
+  };
+
+  if (Date.now() - Date.parse(stalled.send_lease_until) > maxLateMs()) {
+    log.warn('paused too long, not continuing', { broadcast: stalled.id });
+    await failPending(PAUSED_TOO_LONG, false);
+    await finalizeBroadcastStatus(db, stalled.id, 0, true);
+    return null;
+  }
+
+  // The lease outlives the run that held it, so no run owns these claims.
+  const { error: interruptedError } = await failPending(INTERRUPTED, true);
+  if (interruptedError) {
+    // Planning reads every pending row, claimed ones included; continuing
+    // now could send one of them a second time. The next tick tries again.
+    console.error('[broadcast-core] resume interrupted rows error:', interruptedError);
+    await settleBroadcastRun(db, { broadcastId: stalled.id }, 0);
+    return null;
+  }
+
+  try {
+    return await planBroadcastSend(db, stalled.account_id, stalled.id);
+  } catch (e) {
+    // Stopped since the scan: nothing to do.
+    if (e instanceof BroadcastError && e.code === 'conflict') return null;
+    // Same as a start that can't be planned: fail what is left with the
+    // reason, so retry can pick it up, and close the broadcast.
+    await failPending(e instanceof Error ? e.message : 'Could not continue the broadcast', false);
+    await finalizeBroadcastStatus(db, stalled.id, 0, true);
+    throw e;
   }
 }
 

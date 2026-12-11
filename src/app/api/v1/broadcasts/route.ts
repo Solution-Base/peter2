@@ -8,9 +8,9 @@
 //     "template_name": "promo_july",        // required, approved template
 //     "template_language": "en_US",         // optional (default en_US)
 //     "recipients": [                        // required, non-empty array
-//                                            // (no hard cap — what one
-//                                            // pass can't send is retried
-//                                            // via the retry endpoint)
+//                                            // (no hard cap — see
+//                                            // docs/public-api.md for
+//                                            // what one run can't send)
 //       { "to": "+14155550123", "params": ["Jane"] },
 //       { "to": "+14155550124" }
 //     ]
@@ -33,20 +33,19 @@ import { NextResponse, after } from 'next/server';
 
 import { requireApiKey } from '@/lib/auth/api-context';
 
-// The `after()` fan-out below sends to every recipient sequentially and
-// runs within this route's max duration (the same constraint the
-// webhook route documents). Give it headroom beyond the platform
-// default so a modest batch isn't cut off mid-send. This is a bound,
-// not a guarantee: a large audience can still exceed it in one pass —
-// deliverBroadcast marks whatever's left as 'failed' rather than
-// stranding it, and the retry endpoint sends the rest when called.
-// A durable queue/cron drain is the complete fix (follow-up).
+// The `after()` fan-out below runs within this route's max duration (the
+// same constraint the webhook route documents). With batched delivery
+// (BROADCAST_DELIVERY_MODE, the default on Vercel) deliverBroadcast stops
+// before it and the broadcast cron sends the rest in later runs. With
+// continuous delivery one run sends everything it can before
+// DELIVER_BUDGET_MS, marks whatever's left 'failed' rather than stranding
+// it, and the retry endpoint sends the rest when called.
 //
-// MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
-// — DELIVER_BUDGET_MS is derived from it. It cannot be imported: Next
-// statically analyzes route segment config and ignores non-literal
-// values. broadcast-limits.test.ts enforces the mirror.
-export const maxDuration = 43_200;
+// MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits.
+// It cannot be imported: Next statically analyzes route segment config
+// and ignores non-literal values. broadcast-limits.test.ts enforces the
+// mirror.
+export const maxDuration = 300;
 import { ok, fail, toApiErrorResponse } from '@/lib/api/v1/respond';
 import {
   claimIdempotencyKey,
@@ -63,6 +62,7 @@ import {
 } from '@/lib/whatsapp/broadcast-core';
 
 export async function POST(request: Request) {
+  const requestStartedAt = Date.now();
   // Set once an Idempotency-Key is reserved, until the broadcast exists.
   let releaseKey: (() => Promise<void>) | null = null;
   try {
@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     // Fan out after the response is sent. Uses the same service-role
     // client — no request-scoped auth needed for the Meta calls or
     // the account-scoped row updates.
-    after(() => deliverBroadcast(ctx.supabase, plan));
+    after(() => deliverBroadcast(ctx.supabase, plan, { requestStartedAt }));
 
     const payload = {
       broadcast_id: plan.broadcastId,
