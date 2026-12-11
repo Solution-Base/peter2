@@ -25,6 +25,28 @@ export function broadcastDraftPayload(draft: TemplatePayload) {
   return payload;
 }
 
+/**
+ * The template the wizard holds for a draft written for one broadcast.
+ * An edit keeps the draft's id so the wizard can tell it is the same
+ * template; a new draft gets a new one.
+ */
+export function broadcastDraftTemplate(
+  payload: TemplatePayload,
+  {
+    existing,
+    userId,
+    now = new Date(),
+  }: { existing?: MessageTemplate | null; userId: string; now?: Date }
+): MessageTemplate {
+  return {
+    ...payload,
+    id: existing?.id ?? crypto.randomUUID(),
+    user_id: userId,
+    status: 'DRAFT',
+    created_at: existing?.created_at ?? now.toISOString(),
+  };
+}
+
 export async function saveBroadcastTemplateDraft(
   db: SupabaseClient,
   accountId: string,

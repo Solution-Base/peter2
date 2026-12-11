@@ -133,6 +133,28 @@ export function bodyPlaceholderKeys(
 }
 
 /**
+ * Every variable key a broadcast fills in for `template`: body
+ * placeholders, URL button variables and a text header's variable.
+ */
+export function templateVariableKeys(
+  template: Pick<
+    MessageTemplate,
+    'body_text' | 'buttons' | 'header_type' | 'header_content'
+  >
+): string[] {
+  const keys = [
+    ...bodyPlaceholderKeys(template.body_text),
+    ...buttonVariables(template).map((button) => button.key),
+  ];
+  if (
+    template.header_type === 'text' &&
+    bodyPlaceholderKeys(template.header_content).length
+  )
+    keys.push(HEADER_VARIABLE_KEY);
+  return keys;
+}
+
+/**
  * Bulk-fetch contact_custom_values for a set of contacts. Returns an
  * index keyed by contact_id → field_id → value.
  */

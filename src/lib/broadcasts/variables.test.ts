@@ -8,6 +8,7 @@ import {
   buttonVariables,
   resolveButtonVariables,
   HEADER_VARIABLE_KEY,
+  templateVariableKeys,
 } from './variables';
 import type { Contact } from '@/types';
 
@@ -154,5 +155,31 @@ it('resolves URL buttons separately from header/body placeholders and keeps temp
   expect(resolveHeaderVariable(mappings, contact)).toBe('Header');
   expect(resolveButtonVariables(mappings, contact, new Map([['order', 'order-456']]))).toEqual({
     1: 'order-456', 2: 'invoice-123',
+  });
+});
+
+describe('templateVariableKeys', () => {
+  it('lists body, URL button and text header variables', () => {
+    expect(
+      templateVariableKeys({
+        body_text: 'Hi {{1}}, order {{2}}',
+        header_type: 'text',
+        header_content: 'For {{1}}',
+        buttons: [
+          { type: 'QUICK_REPLY', text: 'Yes' },
+          { type: 'URL', text: 'Track', url: 'https://x.io/{{1}}' },
+        ],
+      })
+    ).toEqual(['1', '2', 'button:1', HEADER_VARIABLE_KEY]);
+  });
+
+  it('ignores a header variable when the header is not text', () => {
+    expect(
+      templateVariableKeys({
+        body_text: 'Hello',
+        header_type: 'image',
+        header_content: '{{1}}',
+      })
+    ).toEqual([]);
   });
 });

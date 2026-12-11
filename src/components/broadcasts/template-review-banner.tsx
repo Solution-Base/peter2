@@ -17,9 +17,7 @@ import { BroadcastCostEstimate } from './cost-estimate';
 import { useCan } from '@/hooks/use-can';
 import { createClient } from '@/lib/supabase/client';
 import {
-  bodyPlaceholderKeys,
-  buttonVariables,
-  HEADER_VARIABLE_KEY,
+  templateVariableKeys,
   type VariableMapping,
 } from '@/lib/broadcasts/variables';
 import {
@@ -199,15 +197,7 @@ export function TemplateReviewBanner({
               user_id: '',
               created_at: new Date().toISOString(),
             };
-            const keys = [
-              ...bodyPlaceholderKeys(next.body_text),
-              ...buttonVariables(next).map((b) => b.key),
-            ];
-            if (
-              next.header_type === 'text' &&
-              bodyPlaceholderKeys(next.header_content).length
-            )
-              keys.push(HEADER_VARIABLE_KEY);
+            const keys = templateVariableKeys(next);
             const saved = broadcast.template_variables as
               Record<string, VariableMapping> | undefined;
             setVariables(
