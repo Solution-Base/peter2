@@ -47,6 +47,7 @@ import { PhoneCountryWarning } from '@/components/phone-country-warning';
 import { formatScheduledAt } from '@/lib/broadcasts/schedule';
 import { BroadcastCostEstimate } from './cost-estimate';
 import { UNTAGGED } from '@/lib/contacts/tag-filter';
+import { SendSpeedWarning, useCurrentSendSpeed } from './speed-warning';
 
 interface Step4Props {
   name: string;
@@ -91,6 +92,9 @@ export function Step4ScheduleSend({
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
   const [showConfirm, setShowConfirm] = useState(false);
+  // Re-read whenever the confirmation opens or the page comes back into
+  // view, so a speed changed in Settings in another tab shows here.
+  const sendSpeed = useCurrentSendSpeed(showConfirm);
   const [showSchedule, setShowSchedule] = useState(false);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
   const [formatted, setFormatted] = useState(true);
@@ -536,9 +540,11 @@ export function Step4ScheduleSend({
                     formatted={formatted}
                   />
                 </div>
-                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-400/10 dark:text-amber-200">
-                  {t('scheduleSend.cannotUndo')}
-                </p>
+                <SendSpeedWarning
+                  speed={sendSpeed}
+                  count={reach}
+                  fallback={t('scheduleSend.cannotUndo')}
+                />
               </div>
 
               <DialogFooter className="mx-0 mb-0 shrink-0 flex-col px-5 py-4 sm:flex-row">

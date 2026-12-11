@@ -13,9 +13,11 @@ import { useAuth } from '@/hooks/use-auth';
 import {
   DEFAULT_BROADCAST_SEND_MPS,
   type BroadcastSpeedLimit,
+  isHighBroadcastSpeed,
   type BroadcastSpeedSettings,
 } from '@/lib/whatsapp/broadcast-limits';
 import { SettingsPanelHead } from './settings-panel-head';
+import { SpeedSettingWarning } from '@/components/broadcasts/speed-warning';
 
 export function BroadcastSettings() {
   const { accountId, canEditSettings, profileLoading } = useAuth();
@@ -143,6 +145,17 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
   const speed = Number(draft);
   const readOnly = !canEdit || saving;
   const aboveLimit = speed > maxMps && (draft === saved || feedback === 'limitExceeded');
+  // A speed that can actually be saved, so the warning never sits next
+  // to the "choose a lower number" error.
+  const highSpeed =
+    draft !== '' && Number.isInteger(speed) && speed <= maxMps && isHighBroadcastSpeed(speed);
+  const describedBy = [
+    'broadcast-send-mps-help',
+    aboveLimit && 'broadcast-send-mps-error',
+    highSpeed && 'broadcast-send-mps-warning',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <form aria-labelledby="broadcast-speed-title" className="space-y-4" onSubmit={save}>
@@ -172,7 +185,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
               step={1}
               value={draft}
               required
-              aria-describedby={aboveLimit ? 'broadcast-send-mps-help broadcast-send-mps-error' : 'broadcast-send-mps-help'}
+              aria-describedby={describedBy}
               aria-invalid={aboveLimit || undefined}
               className="relative h-9 rounded-none border-x-0 px-1 text-center tabular-nums [appearance:textfield] focus-visible:z-10 pointer-coarse:h-12 pointer-coarse:text-base [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               readOnly={readOnly}
@@ -199,6 +212,7 @@ function SendSpeedForm({ canEdit }: { canEdit: boolean }) {
             {t('limitExceeded', { max: maxMps })}
           </p>
         )}
+        {highSpeed && <SpeedSettingWarning id="broadcast-send-mps-warning" speed={speed} className="mt-1" />}
       </div>
       {canEdit ? (
         <div className="flex flex-wrap items-center gap-3">

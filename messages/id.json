@@ -2096,5 +2096,14 @@
   "Search": {
     "clear": "Hapus pencarian",
     "loading": "Memuat hasil"
+  },
+  "BroadcastSpeed": {
+    "title": "Kecepatan tinggi: periksa setiap siaran sebelum dikirim",
+    "settingBody": "Pesan yang sudah terkirim tidak dapat ditarik kembali. Dengan {speed, number} pesan per detik, siaran ke 1.000 kontak selesai dalam sekitar {duration}, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
+    "sendBody": "Dengan {speed, number} pesan per detik, {count, plural, other {# pesan ini}} terkirim dalam sekitar {duration}. Pesan yang sudah terkirim tidak dapat ditarik kembali, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
+    "changeSpeed": "Ubah kecepatan di Pengaturan",
+    "newTab": "(terbuka di tab baru)",
+    "seconds": "{count, plural, other {# detik}}",
+    "minutes": "{count, plural, other {# menit}}"
   }
 }

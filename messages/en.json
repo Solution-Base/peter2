@@ -2096,5 +2096,14 @@
   "Search": {
     "clear": "Clear search",
     "loading": "Loading results"
+  },
+  "BroadcastSpeed": {
+    "title": "High speed: check each broadcast before you send it",
+    "settingBody": "Sent messages can't be taken back. At {speed, number} per second, 1,000 contacts get a broadcast in about {duration}, and about {afterStop, number} more messages can still go out after you press Stop.",
+    "sendBody": "At {speed, number} messages per second, {count, plural, one {this message goes} other {these # messages go}} out in about {duration}. Sent messages can't be taken back, and about {afterStop, number} more can still go out after you press Stop.",
+    "changeSpeed": "Change the speed in Settings",
+    "newTab": "(opens in a new tab)",
+    "seconds": "{count, plural, one {# second} other {# seconds}}",
+    "minutes": "{count, plural, one {# minute} other {# minutes}}"
   }
 }

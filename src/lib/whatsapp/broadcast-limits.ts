@@ -70,6 +70,42 @@ export const DEFAULT_BROADCAST_SEND_MPS = 2;
 const CONSERVATIVE_BROADCAST_MAX_MPS = 20;
 const MILLISECONDS_PER_SECOND = 1_000;
 
+/**
+ * Above this, the speed setting and the send confirmations warn that a
+ * mistaken broadcast goes out fast and can't be taken back. At 10 per
+ * second, 1,000 contacts are done in under 2 minutes, about the time
+ * it takes to notice a mistake.
+ */
+export const HIGH_BROADCAST_SEND_MPS = 10;
+
+export function isHighBroadcastSpeed(mps: number): boolean {
+  return Number.isFinite(mps) && mps > HIGH_BROADCAST_SEND_MPS;
+}
+
+/**
+ * Roughly how many messages can still go out after Stop at this speed:
+ * the send loop looks for Stop every STOP_CHECK_INTERVAL_MS and keeps
+ * starting sends until then, and the sends already on their way (up to
+ * two seconds' worth, see the worker count in deliverBroadcast) still
+ * reach Meta.
+ */
+export function messagesAfterStop(mps: number): number {
+  const untilChecked = Math.round((mps * STOP_CHECK_INTERVAL_MS) / MILLISECONDS_PER_SECOND);
+  const inFlight = Math.min(MAX_IN_FLIGHT, mps * 2);
+  return untilChecked + inFlight;
+}
+
+/** How long sending `count` messages takes at this speed, rounded up. */
+export function sendDuration(
+  count: number,
+  mps: number,
+): { unit: 'seconds' | 'minutes'; value: number } {
+  const seconds = Math.max(1, Math.ceil(count / mps));
+  return seconds < 120
+    ? { unit: 'seconds', value: seconds }
+    : { unit: 'minutes', value: Math.ceil(seconds / 60) };
+}
+
 export interface BroadcastSpeedLimit {
   maxMps: number;
   source: 'meta' | 'default';
