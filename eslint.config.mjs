@@ -14,6 +14,11 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored minified opus-recorder encoder worker (served statically).
     "public/opus/**",
+    // Mobile app: the build's copy of the project and the native
+    // projects, whose web assets are copied from the build.
+    ".mobile-build/**",
+    "android/**",
+    "ios/**",
   ]),
 ]);
 

@@ -17,6 +17,10 @@
 /.next/
 /out/
 
+# mobile app build (scripts/build-mobile.mjs); android/ and ios/ keep
+# their own ignore files for native build output
+/.mobile-build/
+
 # production
 /build
 

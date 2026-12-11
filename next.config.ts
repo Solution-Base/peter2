@@ -175,4 +175,33 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default withNextIntl(nextConfig);
+/**
+ * The mobile app (Capacitor) is this same code exported as static
+ * files. `npm run mobile:build` sets PETER2_MOBILE_BUILD, and sets
+ * NEXT_PUBLIC_API_BASE_URL from MOBILE_API_BASE_URL: the deployed
+ * site, which the app calls for all its data. A static export has no
+ * server, so redirects, headers and image optimisation are off, and
+ * pages that need a server are left out of the copy it builds (see
+ * scripts/build-mobile.mjs). Type errors are caught by the web build,
+ * which checks the same code.
+ */
+const isMobileBuild = process.env.PETER2_MOBILE_BUILD === "1";
+
+// The app code treats NEXT_PUBLIC_API_BASE_URL as "running in the
+// mobile app", so a website build with it set would break sign-in.
+if (!isMobileBuild && process.env.NEXT_PUBLIC_API_BASE_URL?.trim()) {
+  throw new Error(
+    "NEXT_PUBLIC_API_BASE_URL is only for the mobile app build. Remove it " +
+      "from this environment, and set MOBILE_API_BASE_URL for " +
+      "`npm run mobile:build` instead (docs/mobile.md)."
+  );
+}
+
+const mobileConfig: NextConfig = {
+  output: "export",
+  trailingSlash: true,
+  images: { unoptimized: true },
+  typescript: { ignoreBuildErrors: true },
+};
+
+export default withNextIntl(isMobileBuild ? mobileConfig : nextConfig);

@@ -11,6 +11,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { LOCALES, saveLocale } from "@/i18n/locales";
+import { setMobileLocale } from "@/i18n/mobile-locale";
+import { IS_MOBILE_APP } from "@/lib/mobile/config";
 
 export function LanguageToggle() {
   const t = useTranslations("LanguageToggle");
@@ -19,6 +21,8 @@ export function LanguageToggle() {
 
   function pick(code: string) {
     if (code === locale) return;
+    // The app has no server to read the cookie, so it switches here.
+    if (IS_MOBILE_APP) return setMobileLocale(code);
     saveLocale(code);
     router.refresh();
   }

@@ -14,6 +14,8 @@ import {
   STORAGE_KEY,
   THEME_IDS,
 } from "@/lib/themes";
+import { IS_MOBILE_APP } from "@/lib/mobile/config";
+import { MobileIntlProvider } from "@/i18n/mobile-provider";
 
 const inter = Inter({
   variable: "--font-sans",
@@ -153,8 +155,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const locale = await getLocale();
-  const messages = await getMessages();
+  // The mobile app is built ahead of time with no server to read the
+  // language cookie, so it picks the language on the phone instead.
+  const locale = IS_MOBILE_APP ? "en" : await getLocale();
+  const messages = IS_MOBILE_APP ? null : await getMessages();
+  const content = (
+    <ThemeProvider>
+      {children}
+      <ThemedToaster />
+    </ThemeProvider>
+  );
 
   return (
     <html
@@ -179,12 +189,13 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-full bg-background text-foreground font-sans">
-        <NextIntlClientProvider messages={messages} locale={locale}>
-          <ThemeProvider>
-            {children}
-            <ThemedToaster />
-          </ThemeProvider>
-        </NextIntlClientProvider>
+        {IS_MOBILE_APP ? (
+          <MobileIntlProvider>{content}</MobileIntlProvider>
+        ) : (
+          <NextIntlClientProvider messages={messages} locale={locale}>
+            {content}
+          </NextIntlClientProvider>
+        )}
       </body>
     </html>
   );

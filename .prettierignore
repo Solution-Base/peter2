@@ -8,3 +8,8 @@ package-lock.json
 # Generated / vendored
 supabase/migrations
 public/opus
+
+# Mobile app build copy and native projects
+.mobile-build
+android
+ios

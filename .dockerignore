@@ -15,3 +15,7 @@ docker-compose*.yml
 .vscode
 .idea
 coverage
+# Mobile app (Capacitor) projects and build
+android
+ios
+.mobile-build

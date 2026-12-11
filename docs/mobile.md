@@ -1,0 +1,83 @@
+# Mobile app (Android and iOS)
+
+The mobile app is this same Next.js app, exported as static files and
+wrapped with [Capacitor](https://capacitorjs.com). The screens run on the
+phone; all data comes from your deployed website's API, and sign-in and
+realtime go straight to Supabase, as on the website.
+
+## How it works
+
+- `npm run mobile:build` copies the project to `.mobile-build/`, leaves
+  out what needs a server (`src/app/api`, the `/r` and `/join` pages,
+  the link-preview image, middleware and instrumentation), and runs
+  `next build` there as a static export into `.mobile-build/out`.
+- The app calls `/api/...` on `MOBILE_API_BASE_URL` and sends the
+  signed-in user's Supabase access token as `Authorization: Bearer`.
+  The website accepts that token on its API, and answers the app's
+  origins (`capacitor://localhost`, `https://localhost`,
+  `http://localhost`) with CORS headers. Webhooks and cron routes are
+  untouched.
+- The session is kept in the app's local storage instead of cookies.
+- The language is chosen on the phone, with the same language menu in
+  the header, and kept on the phone.
+- Pages for one broadcast, flow or automation take the id as `?id=`
+  (`/broadcasts/view?id=…`), because a static export can't hold a page
+  per id. Old links like `/broadcasts/<id>` redirect on the website.
+
+## Not in the app yet
+
+- Embedded Signup (connecting WhatsApp with Facebook): use the website,
+  or the manual form in Settings.
+- Invite links (`/join/...`) and short links (`/r/...`): they open on
+  the website.
+- Offline use.
+
+## Build
+
+Needs Node 22 or later for the Capacitor CLI, plus Android Studio for
+Android and Xcode on a Mac for iOS.
+
+1. Deploy the website as usual, with Vercel's deployment protection
+   turned off for the production address (the app can't pass it).
+2. Set these in your shell or `.env.local`:
+
+   ```sh
+   MOBILE_API_BASE_URL=https://crm.example.com
+   NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+   ```
+
+   `NEXT_PUBLIC_APP_LOCALE` sets the app's first language, as on the
+   website.
+
+3. Build the web files and copy them into the native projects:
+
+   ```sh
+   npm run mobile:sync
+   ```
+
+4. Open and run:
+
+   ```sh
+   npx cap open android   # Android Studio
+   npx cap open ios       # Xcode
+   ```
+
+Run `npm run mobile:sync` again after every change to the app code.
+
+## Before publishing
+
+- Change the app id (now `app.peter2.mobile`) to your own
+  reverse-domain id in three places: `appId` in `capacitor.config.ts`,
+  `applicationId` in `android/app/build.gradle`, and the
+  Bundle Identifier in Xcode. Stores tie the id to the app for good.
+- Add your icons and splash screens (for example with
+  `@capacitor/assets`).
+- Permissions already set: microphone on Android
+  (`RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`), and microphone, camera and
+  photo library descriptions on iOS (`Info.plist`).
+
+## Capacitor version
+
+The projects use Capacitor 8. Capacitor 9 needs Node 24; to move to
+it, run `npx cap migrate` with Node 24 installed.
