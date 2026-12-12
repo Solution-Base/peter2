@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
   ChevronFirst,
   ChevronLast,
   ChevronLeft,
@@ -46,7 +47,7 @@ export function ListPagination({
   const navigation = useRef<HTMLDivElement>(null);
   const goTo = useRef<HTMLFormElement>(null);
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const [compact, setCompact] = useState(true);
+  const [slots, setSlots] = useState(3);
   const [showGoTo, setShowGoTo] = useState(false);
   useEffect(() => {
     const observer = new ResizeObserver(() => {
@@ -61,19 +62,14 @@ export function ListPagination({
       const buttonWidth =
         navigation.current.querySelector('button')?.getBoundingClientRect()
           .width ?? 36;
-      const numbers = [...new Set([0, pages - 1, page - 1, page, page + 1])]
-        .filter((n) => n >= 0 && n < pages)
-        .sort((a, b) => a - b);
-      const needed =
-        (numbers.length + 2) * buttonWidth +
-        (numbers.length + 1) * 4 +
-        numbers.filter((n, i) => i > 0 && n - numbers[i - 1] > 1).length * 16;
-      const available = width - range.current.scrollWidth - 8;
-      setCompact(needed > available);
-      const sideWidth = (width - needed) / 2 - 8;
+      const space = width - range.current.scrollWidth - 8;
+      const fit = Math.floor((space + 4) / (buttonWidth + 4));
+      setSlots(Math.max(3, fit));
       setShowGoTo(
-        sideWidth >=
-          Math.max(range.current.scrollWidth, goTo.current.scrollWidth)
+        width >=
+          (pages + 2) * (buttonWidth + 4) +
+            2 * Math.max(range.current.scrollWidth, goTo.current.scrollWidth) +
+            16
       );
     });
     for (const element of [
@@ -91,11 +87,13 @@ export function ListPagination({
     to: Math.min(total, (page + 1) * pageSize),
     total,
   });
-  const visiblePages = [
-    ...new Set(compact ? [page] : [0, pages - 1, page - 1, page, page + 1]),
-  ]
-    .filter((value) => value >= 0 && value < pages)
-    .sort((a, b) => a - b);
+  const compact = slots >= 5 && pages > slots - 2;
+  const count = Math.min(pages, slots - (compact ? 4 : 2));
+  const start = Math.max(
+    0,
+    Math.min(pages - count, page - Math.floor(count / 2))
+  );
+  const visiblePages = Array.from({ length: count }, (_, i) => start + i);
   return (
     <nav
       ref={container}
@@ -103,13 +101,13 @@ export function ListPagination({
       style={{
         display: showGoTo ? 'grid' : 'flex',
       }}
-      className="border-border text-muted-foreground relative min-w-0 shrink-0 flex-wrap justify-between grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t px-2 py-3 text-xs"
+      className="border-border text-muted-foreground relative min-w-0 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] flex-nowrap items-center justify-between gap-2 overflow-hidden border-t px-2 py-2 text-xs"
     >
       <span
         ref={range}
         aria-live="polite"
         aria-atomic="true"
-        className="w-max whitespace-nowrap tabular-nums"
+        className="min-w-0 truncate whitespace-nowrap tabular-nums"
         title={rangeText}
       >
         {rangeText}
@@ -122,7 +120,7 @@ export function ListPagination({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="size-9 pointer-coarse:size-11"
+            className="size-7 text-xs pointer-coarse:size-8"
             disabled={busy || page === 0}
             aria-label={t('first')}
             onClick={() => onPageChange(0)}
@@ -133,23 +131,20 @@ export function ListPagination({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="size-9 pointer-coarse:size-11"
+          className="size-7 text-xs pointer-coarse:size-8"
           disabled={busy || page === 0}
           aria-label={t('previous')}
           onClick={() => onPageChange(page - 1)}
         >
           <ChevronLeft className="size-4" />
         </Button>
-        {visiblePages.map((value, index) => (
+        {visiblePages.map((value) => (
           <span key={value} className="flex shrink-0 items-center gap-1">
-            {index > 0 && value - visiblePages[index - 1] > 1 && (
-              <span aria-hidden>…</span>
-            )}
             <Button
               type="button"
               variant={page === value ? 'secondary' : 'ghost'}
               size="icon-sm"
-              className="size-9 pointer-coarse:size-11"
+              className="size-7 text-xs pointer-coarse:size-8"
               disabled={busy}
               aria-current={page === value ? 'page' : undefined}
               onClick={() => onPageChange(value)}
@@ -161,7 +156,7 @@ export function ListPagination({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="size-9 pointer-coarse:size-11"
+          className="size-7 text-xs pointer-coarse:size-8"
           disabled={busy || (page + 1) * pageSize >= total}
           aria-label={t('next')}
           onClick={() => onPageChange(page + 1)}
@@ -172,7 +167,7 @@ export function ListPagination({
           <Button
             variant="ghost"
             size="icon-sm"
-            className="size-9 pointer-coarse:size-11"
+            className="size-7 text-xs pointer-coarse:size-8"
             disabled={busy || page >= pages - 1}
             aria-label={t('last')}
             onClick={() => onPageChange(pages - 1)}
@@ -217,7 +212,7 @@ export function ListPagination({
           onChange={(event) => setJump(event.target.value)}
           aria-label={t('goToPage')}
           placeholder={String(page + 1)}
-          className="bg-background h-9 w-12 rounded-md border px-1 text-center tabular-nums"
+          className="bg-background h-8 w-12 rounded-md border px-1 text-center tabular-nums"
         />
         <span className="whitespace-nowrap tabular-nums">/ {pages}</span>
         <Button
@@ -225,8 +220,9 @@ export function ListPagination({
           variant="ghost"
           size="sm"
           disabled={busy || !total}
-          className="h-9 px-2"
+          className="h-8 px-2"
         >
+          <ArrowRight className="size-3" />
           {t('go')}
         </Button>
       </form>
