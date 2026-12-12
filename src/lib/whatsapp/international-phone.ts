@@ -26,8 +26,11 @@ export function internationalPhone(
     explicit ? `+${digits.replace(/^00/, '')}` : digits,
     { defaultCallingCode: countryCode, extract: false }
   );
+  // Some Indonesian exports retain the domestic zero after +62.
   const result =
-    explicit && phone ? `+${digits.replace(/^00/, '')}` : (phone?.number ?? '');
+    explicit && phone
+      ? '+' + digits.replace(/^00/, '').replace(/^620(?=8)/, '62')
+      : (phone?.number ?? '');
   return isValidE164(result) ? result : '';
 }
 
