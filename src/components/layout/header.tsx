@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/hooks/use-auth";
-import { LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
+import { MessageCircle, LogOut, Menu, Settings as SettingsIcon, User } from "lucide-react";
 import {
   Avatar,
   AvatarFallback,
@@ -47,6 +47,7 @@ interface HeaderProps {
 import { useTranslations } from "next-intl";
 
 export function Header({ onOpenSidebar }: HeaderProps) {
+  const u=useTranslations("Updates");
   const t = useTranslations("Header");
   const pathname = usePathname();
   const { profile, signOut } = useAuth();
@@ -79,6 +80,7 @@ export function Header({ onOpenSidebar }: HeaderProps) {
       </div>
 
       <div className="flex items-center gap-1 sm:gap-2">
+        <Link href="/settings?tab=whatsapp" aria-label={u('connect')} title={u('connect')} className="text-primary flex items-center gap-1 p-2 text-sm"><MessageCircle className="size-4"/><span className="hidden lg:inline">{u('connect')}</span></Link>
         <LanguageToggle />
         <ModeToggle />
 

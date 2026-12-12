@@ -17,6 +17,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { BusinessProfile } from './business-profile';
 import { useAuth } from '@/hooks/use-auth';
 import { useCan } from '@/hooks/use-can';
 import { useTranslations } from 'next-intl';
@@ -72,6 +73,7 @@ type ConnectionStatus = 'connected' | 'disconnected' | 'unknown';
 type ResetReason = 'token_corrupted' | 'meta_api_error' | null;
 
 export function WhatsAppConfig() {
+  const u=useTranslations('Updates');
   const t = useTranslations('Settings.whatsapp');
   const supabase = createClient();
   // After multi-user, whatsapp_config is one-row-per-account, not
@@ -533,10 +535,12 @@ export function WhatsAppConfig() {
       <div className="grid gap-6 @[54rem]:grid-cols-[minmax(0,1fr)_380px]">
       {/* Main config form */}
       <div className="space-y-6">
+        {accountId && config && <BusinessProfile key={accountId} accountId={accountId} canEdit={canEdit}/>}
         {/* Embedded Signup — renders itself as null unless the instance
             has NEXT_PUBLIC_FACEBOOK_APP_ID + NEXT_PUBLIC_META_ES_CONFIG_ID,
             so a self-hoster without Tech Provider approval sees exactly
             the panel they saw before. */}
+        {embeddedSignupAvailable && <p className="text-muted-foreground text-sm">{u('tracking')}</p>}
         <EmbeddedSignupButton
           canEdit={canEdit}
           onConnected={() => {

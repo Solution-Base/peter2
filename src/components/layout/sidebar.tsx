@@ -116,7 +116,7 @@ import { useTranslations } from 'next-intl';
 export function Sidebar({ open = false, onClose }: SidebarProps) {
   const t = useTranslations('Sidebar');
   const pathname = usePathname();
-  const { account, accountId, accountRole } = useAuth();
+  const { accountId, accountRole } = useAuth();
   const [whatsappProfile, setWhatsappProfile] = useState<{
     accountId: string;
     name?: string | null;
@@ -125,7 +125,7 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
   useEffect(() => {
     if (!accountId) return;
     const controller = new AbortController();
-    fetch('/api/whatsapp/profile', {
+    const refresh=()=>fetch('/api/whatsapp/profile', {
       signal: controller.signal,
       cache: 'no-store',
     })
@@ -135,15 +135,17 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           setWhatsappProfile({ accountId, ...profile });
       })
       .catch(() => {});
-    return () => controller.abort();
+    void refresh();
+    window.addEventListener('whatsapp-profile',refresh);
+    return () => {controller.abort();window.removeEventListener('whatsapp-profile',refresh)};
   }, [accountId]);
   const totalUnread = useTotalUnread();
   const identity =
     whatsappProfile?.accountId === accountId ? whatsappProfile : null;
   const accountName =
-    identity?.name || account?.ownerName || account?.name.split('@')[0];
-  const ownerAvatarUrl = identity?.avatarUrl || account?.ownerAvatarUrl || null;
-  const ownerInitial = accountName ? accountName.charAt(0).toUpperCase() : '?';
+    identity?.name || 'WhatsApp';
+  const whatsappAvatarUrl = identity?.avatarUrl || null;
+  const whatsappInitial = accountName ? accountName.charAt(0).toUpperCase() : '?';
   const unreadNotifications = useUnreadNotifications();
   const pendingTemplates = usePendingTemplates();
 
@@ -318,17 +320,13 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
 
         {/* User section */}
         <div className="border-border shrink-0 border-t p-3">
-          {/* Owner-name strip — shows the account owner's configured
-              display name (Settings > Profile, owner's row), gated
-              on `showAccountStrip` above. Not the signed-in user's
-              own name — see the comment there. */}
           <div className="text-muted-foreground mb-2 flex items-center gap-2 px-3 text-xs">
             <Avatar className="size-5 shrink-0">
-              {ownerAvatarUrl ? (
-                <AvatarImage src={ownerAvatarUrl} alt={accountName} />
+              {whatsappAvatarUrl ? (
+                <AvatarImage src={whatsappAvatarUrl} alt={accountName} />
               ) : null}
               <AvatarFallback className="bg-primary/10 text-primary text-[9px] font-medium">
-                {ownerInitial}
+                {whatsappInitial}
               </AvatarFallback>
             </Avatar>
             {/* `title=` exposes the full name on hover when it
