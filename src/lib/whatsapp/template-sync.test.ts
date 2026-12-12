@@ -75,3 +75,12 @@ it('treats empty optional fields as absent', () => {
     )
   ).toBe(false);
 });
+
+it('does not treat a different CDN host or transient query as an edit', () => {
+  expect(
+    templateSyncChanged(
+      { header_handle: 'https://one.fbcdn.net/a.jpg?token=x' },
+      { header_handle: 'https://two.fbcdn.net/a.jpg?token=y' }
+    )
+  ).toBe(false);
+});

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import {
+  META_API_BASE,
   deleteMessageTemplate,
   editMessageTemplate,
 } from '@/lib/whatsapp/meta-api'
@@ -44,6 +45,29 @@ function isDryRun(): boolean {
     process.env.WHATSAPP_TEMPLATES_DRY_RUN === 'true' ||
     process.env.WHATSAPP_TEMPLATES_DRY_RUN === '1'
   )
+}
+
+// Resolve only a template owned by the active account. Never accept a
+// Graph object id or download URL from the browser.
+export async function GET(_: Request, context: { params: Promise<{ id: string }> }) {
+  try {
+    const {id}=await context.params
+    const {accountId,supabase}=await requireRole('admin')
+    const missing=()=>NextResponse.json({image:null},{status:404})
+    if(!UUID_RE.test(id))return missing()
+    const {data:template}=await supabase.from('message_templates').select('meta_template_id').eq('id',id).eq('account_id',accountId).eq('header_type','image').maybeSingle()
+    if(!template?.meta_template_id || !/^\d+$/.test(template.meta_template_id))return missing()
+    const {data:config}=await supabase.from('whatsapp_config').select('access_token').eq('account_id',accountId).maybeSingle()
+    if(!config)return missing()
+    const response=await fetch(`${META_API_BASE}/${template.meta_template_id}?fields=components`,{
+      headers:{Authorization:'Bearer '+decrypt(config.access_token)},cache:'no-store',signal:AbortSignal.timeout(10000)
+    })
+    if(!response.ok)return missing()
+    const {components}=await response.json()
+    const image=components?.find((part:{type:string})=>part.type==='HEADER')?.example?.header_handle?.[0]
+    if(typeof image!=='string'||!image.startsWith('https://'))return missing()
+    return NextResponse.json({image},{headers:{'Cache-Control':'no-store'}})
+  }catch(error){return toErrorResponse(error)}
 }
 
 export async function PATCH(

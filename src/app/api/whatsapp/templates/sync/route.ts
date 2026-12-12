@@ -284,12 +284,23 @@ export async function POST() {
       }
 
       if (existing?.id) {
+        const sampleUrl =
+          headerType === 'image' &&
+          row.header_handle?.startsWith('https://') &&
+          (!existing.header_media_url ||
+            existing.header_media_url === existing.header_handle)
+            ? row.header_handle
+            : null;
+        const media = sampleUrl ? { header_media_url: sampleUrl } : {};
         if (!templateSyncChanged(existing, row)) {
           // Refresh expiring sample URLs without reporting a template content edit.
-          if (existing.header_handle !== row.header_handle) {
+          if (
+            existing.header_handle !== row.header_handle ||
+            (sampleUrl && sampleUrl !== existing.header_media_url)
+          ) {
             const { error } = await supabase
               .from('message_templates')
-              .update({ header_handle: row.header_handle })
+              .update({ header_handle: row.header_handle, ...media })
               .eq('id', existing.id);
             if (error) {
               errors.push({
@@ -305,7 +316,7 @@ export async function POST() {
         }
         const { error: updErr } = await supabase
           .from('message_templates')
-          .update(row)
+          .update({ ...row, ...media })
           .eq('id', existing.id);
         if (updErr) {
           errors.push({
@@ -319,7 +330,13 @@ export async function POST() {
       } else {
         const { error: insErr } = await supabase
           .from('message_templates')
-          .insert(row);
+          .insert({
+            ...row,
+            ...(headerType === 'image' &&
+            row.header_handle?.startsWith('https://')
+              ? { header_media_url: row.header_handle }
+              : {}),
+          });
         if (insErr) {
           errors.push({
             name: t.name,

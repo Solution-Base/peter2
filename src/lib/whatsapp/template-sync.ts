@@ -20,10 +20,8 @@ function comparable(key: string, value: unknown): unknown {
         url.hostname.endsWith('.fbcdn.net') ||
         url.hostname.endsWith('.fbsbx.com')
       ) {
-        for (const key of [...url.searchParams.keys()])
-          if (['oh', 'oe'].includes(key) || key.startsWith('_nc_'))
-            url.searchParams.delete(key);
-        return url.toString();
+        // The CDN edge, query and signing parameters can all rotate.
+        return url.pathname;
       }
     } catch {
       /* Opaque upload handles are compared verbatim. */
