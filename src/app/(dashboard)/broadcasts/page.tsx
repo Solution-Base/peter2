@@ -1,5 +1,6 @@
 'use client';
 
+import { Archive } from 'lucide-react';
 import { useEffect, useState, useMemo, useRef, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -117,6 +118,8 @@ export default function BroadcastsPage() {
   const router = useRouter();
   const t = useTranslations('Broadcasts.page');
   const canCreate = useCan('send-messages');
+  const u = useTranslations('Updates');
+  const [archived, setArchived] = useState(false);
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -143,6 +146,7 @@ export default function BroadcastsPage() {
       });
     const query = search.trim().toLowerCase();
     return broadcasts
+      .filter((row) => Boolean(row.archived_at) === archived)
       .map((broadcast) => {
         const filter = broadcast.audience_filter as
           | {
@@ -167,7 +171,7 @@ export default function BroadcastsPage() {
           .toLowerCase()
           .includes(query)
       );
-  }, [broadcasts, search, tags]);
+  }, [broadcasts, search, tags, archived]);
 
   // Used to kick off polling only while something is actively sending.
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -315,11 +319,19 @@ export default function BroadcastsPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="mr-auto">
           <h1 className="text-foreground text-2xl font-bold">{t('title')}</h1>
           <p className="text-muted-foreground mt-1 text-sm">{t('subtitle')}</p>
         </div>
+        <Button
+          variant="outline"
+          aria-pressed={archived}
+          onClick={() => setArchived(!archived)}
+        >
+          <Archive className="size-4" />
+          {u('archived')}
+        </Button>
         <GatedButton
           canAct={canCreate}
           gateReason="create broadcasts"
@@ -467,11 +479,11 @@ export default function BroadcastsPage() {
                   <TableHead className="text-muted-foreground hidden lg:table-cell">
                     {t('table.read')}
                   </TableHead>
-                  <TableHead className="text-muted-foreground text-right sm:text-left">
-                    {t('table.status')}
-                  </TableHead>
                   <TableHead className="text-muted-foreground hidden sm:table-cell">
                     {t('table.date')}
+                  </TableHead>
+                  <TableHead className="text-muted-foreground text-right sm:text-left">
+                    {t('table.status')}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -481,8 +493,8 @@ export default function BroadcastsPage() {
                   return (
                     <TableRow
                       key={broadcast.id}
-                      className="border-border hover:bg-muted/50 cursor-pointer"
-                      onClick={() => openBroadcast(broadcast.id)}
+                      className="border-border hover:bg-muted/50 relative"
+
                       aria-busy={navigating && openingId === broadcast.id}
                     >
                       {/* Names are free text and routinely long enough to
@@ -495,7 +507,13 @@ export default function BroadcastsPage() {
                       the column to the longest name and `truncate`
                       never engages. */}
                       <TableCell className="text-foreground w-full max-w-0 min-w-48 truncate font-medium md:w-[40%]">
-                        {broadcast.name}
+                        <Link
+                          href={`/broadcasts/${broadcast.id}`}
+                          prefetch={false}
+                          className="after:absolute after:inset-0"
+                        >
+                          {broadcast.name}
+                        </Link>
                         {navigating && openingId === broadcast.id && (
                           <Loader2 className="ml-2 inline size-3 animate-spin" />
                         )}
@@ -531,12 +549,12 @@ export default function BroadcastsPage() {
                           color="bg-blue-500"
                         />
                       </TableCell>
+                      <TableCell className="text-muted-foreground hidden sm:table-cell">
+                        {new Date(broadcast.created_at).toLocaleDateString()}
+                      </TableCell>
                       <TableCell className="text-right sm:text-left">
                         <StatusBadge status={broadcast.status} />
                         <BroadcastSchedule broadcast={broadcast} />
-                      </TableCell>
-                      <TableCell className="text-muted-foreground hidden sm:table-cell">
-                        {new Date(broadcast.created_at).toLocaleDateString()}
                       </TableCell>
                     </TableRow>
                   );
