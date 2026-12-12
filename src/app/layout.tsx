@@ -40,7 +40,7 @@ const SITE_URL =
   "http://localhost:3000";
 
 const TITLE = "Peter2";
-const DESCRIPTION = "Self-hostable CRM template for WhatsApp.";
+const DESCRIPTION = "Manage WhatsApp conversations, contacts and broadcasts in one shared inbox.";
 
 // Facebook's sharing debugger reports `fb:app_id` as a required
 // property. It is a per-deployment value — the numeric id of the
