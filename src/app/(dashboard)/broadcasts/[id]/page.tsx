@@ -48,6 +48,16 @@ import {
   ImageIcon,
   Square,
 } from 'lucide-react';
+import { Archive } from 'lucide-react';
+import { BroadcastMessagePreview } from '@/components/broadcasts/message-preview';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { renderTemplateBody } from '@/lib/whatsapp/broadcast-message';
+import type { MessageTemplate } from '@/types';
 import { toast } from 'sonner';
 import { getBroadcastStatus, getRecipientStatus } from '@/lib/broadcast-status';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
@@ -65,8 +75,9 @@ import {
 import { SearchInput } from '@/components/ui/search-input';
 import { ListPagination, useListPage } from '@/components/ui/list-pagination';
 import { broadcastRunProgress } from '@/lib/broadcasts/run-progress';
+import { CampaignCost } from '@/components/broadcasts/campaign-cost';
 import { BroadcastDuration } from '@/components/broadcasts/broadcast-timing';
-import { fetchAllRows } from '@/lib/supabase/batching';
+import { fetchAllRows, withRetry } from '@/lib/supabase/batching';
 import { cn } from '@/lib/utils';
 
 interface StatCardProps {
@@ -205,6 +216,15 @@ const IDLE_POLL_INTERVAL_MS = 30000;
 export default function BroadcastDetailPage() {
   const params = useParams();
   const router = useRouter();
+  const u = useTranslations('Updates');
+  const [preview, setPreview] = useState<{
+    template: MessageTemplate;
+    recipient: Pick<
+      BroadcastRecipient,
+      'inbox_body' | 'template_header_text' | 'template_params'
+    > | null;
+  } | null>(null);
+  const [tagFilter, setTagFilter] = useState('');
   const t = useTranslations('Broadcasts.detail');
   const tStatus = useTranslations('Broadcasts.status');
   const tList = useTranslations('Broadcasts.page');
@@ -232,7 +252,7 @@ export default function BroadcastDetailPage() {
   const { page: recipientPage, setPage: setRecipientPage } = useListPage(
     recipientCount,
     50,
-    `${statusFilter}:${deferredRecipientSearch}`
+    `${tagFilter}:${statusFilter}:${deferredRecipientSearch}`
   );
   const refreshSequence = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -270,31 +290,55 @@ export default function BroadcastDetailPage() {
       const supabase = createClient();
       const [broadcastResult, recipientResult] = await Promise.all([
         supabase.from('broadcasts').select('*').eq('id', broadcastId).single(),
-        supabase.rpc('broadcast_recipient_page', {
-          p_broadcast_id: broadcastId,
-          p_status: statusFilter,
-          p_search: deferredRecipientSearch,
-          p_limit: 50,
-          p_offset: recipientPage * 50,
-        }),
+        withRetry(() =>
+          supabase.rpc('broadcast_recipient_filtered_page', {
+            p_tag: tagFilter || null,
+            p_broadcast_id: broadcastId,
+            p_status: statusFilter,
+            p_search: deferredRecipientSearch,
+            p_limit: 50,
+            p_offset: recipientPage * 50,
+          })
+        ),
       ]);
       if (sequence !== refreshSequence.current) return;
       if (broadcastResult.error) throw broadcastResult.error;
-      if (recipientResult.error) throw recipientResult.error;
+      if (recipientResult.error) {
+        setBroadcast(broadcastResult.data);
+        setRecipients([]);
+        setRecipientCount(0);
+        setError(null);
+        toast.error(u('load'), { id: 'recipients-error' });
+        return;
+      }
       setBroadcast(broadcastResult.data);
       setRecipients(recipientResult.data.rows as BroadcastRecipient[]);
       setRecipientCount(Number(recipientResult.data.total));
       setError(null);
     } catch (err) {
       if (sequence === refreshSequence.current)
-        setError(err instanceof Error ? err.message : t('notFound'));
+        setError(
+          err instanceof Error
+            ? err.message
+            : (err as { code?: string })?.code === 'PGRST116'
+              ? t('notFound')
+              : u('failed')
+        );
     } finally {
       if (sequence === refreshSequence.current) {
         setLoading(false);
         setLoadingRecipients(false);
       }
     }
-  }, [broadcastId, statusFilter, deferredRecipientSearch, recipientPage, t]);
+  }, [
+    broadcastId,
+    tagFilter,
+    u,
+    statusFilter,
+    deferredRecipientSearch,
+    recipientPage,
+    t,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -552,7 +596,13 @@ export default function BroadcastDetailPage() {
         .toLowerCase();
       downloadBlob(`broadcast-${safeName}-${broadcastId.slice(0, 8)}.csv`, csv);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t('notFound'));
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : (err as { code?: string })?.code === 'PGRST116'
+            ? t('notFound')
+            : u('failed')
+      );
     } finally {
       setExporting(false);
     }
@@ -620,6 +670,39 @@ export default function BroadcastDetailPage() {
   ) : (
     targetLabel
   );
+  const templatePreview = (
+    <Button
+      variant="ghost"
+      size="sm"
+      title={u('preview')}
+      className="max-w-full"
+      onClick={async () => {
+        const db = createClient();
+        const [source, sample] = await Promise.all([
+          db
+            .from('message_templates')
+            .select('*')
+            .eq('name', broadcast.template_name)
+            .eq('language', broadcast.template_language)
+            .maybeSingle(),
+          db
+            .from('broadcast_recipients')
+            .select(
+              'template_params,template_header_text,template_button_params,inbox_body'
+            )
+            .eq('broadcast_id', broadcast.id)
+            .order('id')
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        if (!source.data || sample.error) return toast.error(u('failed'));
+        setPreview({ template: source.data, recipient: sample.data });
+      }}
+    >
+      <Eye className="size-4" />
+      <span className="truncate">{broadcast.template_name}</span>
+    </Button>
+  );
   const campaignDetails = [
     ...(broadcast.started_at
       ? [
@@ -635,7 +718,7 @@ export default function BroadcastDetailPage() {
           },
         ]
       : []),
-    { label: tList('table.template'), value: broadcast.template_name },
+    { label: tList('table.template'), value: templatePreview },
     {
       label: tList('table.recipients'),
       value: broadcast.total_recipients.toLocaleString(locale),
@@ -684,6 +767,31 @@ export default function BroadcastDetailPage() {
             <h1 className="text-foreground text-2xl font-bold break-words">
               {broadcast.name}
             </h1>
+            {canSend &&
+              !['sending', 'scheduled'].includes(broadcast.status) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    const { data, error } = await createClient()
+                      .from('broadcasts')
+                      .update({
+                        archived_at: broadcast.archived_at
+                          ? null
+                          : new Date().toISOString(),
+                      })
+                      .eq('id', broadcast.id)
+                      .eq('status', broadcast.status)
+                      .select()
+                      .single();
+                    if (error) toast.error(u('failed'));
+                    else setBroadcast(data);
+                  }}
+                >
+                  <Archive className="size-4" />
+                  {u(broadcast.archived_at ? 'restore' : 'archive')}
+                </Button>
+              )}
           </div>
         </div>
 
@@ -1033,6 +1141,12 @@ export default function BroadcastDetailPage() {
             }
           />
         </div>
+        {broadcast.delivered_count > 0 && broadcast.status !== 'sending' && (
+          <CampaignCost
+            key={broadcast.id + ':' + broadcast.delivered_count}
+            broadcast={broadcast}
+          />
+        )}
       </section>
       <div className="border-border bg-card overflow-hidden rounded-xl border sm:hidden">
         <table className="w-full text-sm">
@@ -1054,11 +1168,59 @@ export default function BroadcastDetailPage() {
       <div className="text-muted-foreground mt-1 hidden flex-wrap items-center gap-x-3 gap-y-1 text-sm sm:flex">
         {broadcast.started_at && (
           <>
-            <BroadcastDuration broadcast={broadcast} />
+            <BroadcastDuration broadcast={broadcast} showLabel={false} />
             <span aria-hidden>·</span>
           </>
         )}
-        <span>{t('template', { name: broadcast.template_name })}</span>
+        {templatePreview}
+        <Dialog
+          open={!!preview}
+          onOpenChange={(open) => {
+            if (!open) setPreview(null);
+          }}
+        >
+          {preview && (
+            <DialogContent className="max-h-[90dvh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>
+                  {preview.template.name} · {broadcast.template_language}
+                </DialogTitle>
+              </DialogHeader>
+              <p className="text-muted-foreground text-sm">
+                {preview.template.category} · {u('preview')}
+              </p>
+              <BroadcastMessagePreview
+                template={preview.template}
+                mediaUrl={broadcast.header_media_url ?? undefined}
+                bodyText={
+                  preview.recipient?.inbox_body ??
+                  renderTemplateBody(
+                    preview.template.body_text,
+                    preview.recipient?.template_params ?? []
+                  ) ??
+                  ''
+                }
+                headerText={
+                  preview.recipient?.template_header_text ?? undefined
+                }
+              />
+              <dl className="text-sm">
+                {Object.entries(broadcast.template_variables ?? {}).map(
+                  ([key, value]) => (
+                    <div key={key} className="flex gap-3">
+                      <dt>{key}</dt>
+                      <dd className="wrap-anywhere">
+                        {typeof value === 'string'
+                          ? value
+                          : JSON.stringify(value)}
+                      </dd>
+                    </div>
+                  )
+                )}
+              </dl>
+            </DialogContent>
+          )}
+        </Dialog>
         <span aria-hidden>·</span>
         <span>
           {t('targetRecipients', { count: broadcast.total_recipients })}
@@ -1101,7 +1263,9 @@ export default function BroadcastDetailPage() {
       >
         <div className="border-border flex flex-col gap-3 border-b p-4 @min-[50rem]:flex-row @min-[50rem]:items-center">
           <h2 className="text-foreground text-sm font-semibold whitespace-nowrap">
-            {statusFilter !== 'all' || deferredRecipientSearch.trim()
+            {tagFilter ||
+            statusFilter !== 'all' ||
+            deferredRecipientSearch.trim()
               ? t('recipientsHeader', {
                   filtered: recipientCount,
                   total: broadcast.total_recipients,
@@ -1109,6 +1273,19 @@ export default function BroadcastDetailPage() {
               : t('recipientsHeaderAll', { total: broadcast.total_recipients })}
           </h2>
           <div className="grid min-w-0 grid-cols-2 items-center gap-2 @min-[50rem]:flex @min-[50rem]:flex-1 @min-[50rem]:justify-end">
+            <select
+              className="bg-background h-10 max-w-44 min-w-0 rounded-md border px-2 text-sm"
+              aria-label={u('tags')}
+              value={tagFilter}
+              onChange={(event) => setTagFilter(event.target.value)}
+            >
+              <option value="">{u('tags')}</option>
+              {tags.map((tag) => (
+                <option key={tag.id} value={tag.id}>
+                  {tag.name}
+                </option>
+              ))}
+            </select>
             <div className="relative col-span-2 min-w-0 @min-[50rem]:max-w-100 @min-[50rem]:flex-1">
               <SearchInput
                 value={recipientSearch}

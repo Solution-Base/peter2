@@ -1,6 +1,9 @@
 'use client';
 
-import { AlertTriangle, RotateCw } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { useAuth } from '@/hooks/use-auth';
+import { toast } from 'sonner';
+import { AlertTriangle, MessageCircle, RotateCw } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { TagChips } from '@/components/broadcasts/tag-chips';
 import { GatedButton } from '@/components/ui/gated-button';
@@ -46,7 +49,61 @@ export function BroadcastRecipientList({
 }) {
   const t = useTranslations('Broadcasts.detail');
   const tStatus = useTranslations('Broadcasts.status');
-  const targetTagIds = new Set(includeTagIds);
+  const u = useTranslations('Updates');
+  const { accountId, user } = useAuth();
+  function messageAction(contactId: string | null, conversation?: string) {
+    const text = (
+      <>
+        <MessageCircle className="size-4" />
+        {u('message')}
+      </>
+    );
+    const cls = 'text-primary inline-flex items-center gap-1 text-xs';
+    if (conversation)
+      return (
+        <a className={cls} href={'/inbox?c=' + conversation}>
+          {text}
+        </a>
+      );
+    return (
+      <button
+        type="button"
+        className={cls}
+        disabled={!contactId || !canSend}
+        onClick={async () => {
+          if (!accountId || !user || !contactId) return;
+          const db = createClient();
+          const { data: contact } = await db
+            .from('contacts')
+            .select('id')
+            .eq('id', contactId)
+            .eq('account_id', accountId)
+            .single();
+          if (!contact) return toast.error(u('failed'));
+          const { error } = await db
+            .from('conversations')
+            .insert({
+              contact_id: contactId,
+              user_id: user.id,
+              account_id: accountId,
+            });
+          if (error && error.code !== '23505') return toast.error(u('failed'));
+          const { data } = await db
+            .from('conversations')
+            .select('id')
+            .eq('contact_id', contactId)
+            .eq('account_id', accountId)
+            .single();
+          if (data) window.location.assign('/inbox?c=' + data.id);
+          else toast.error(u('failed'));
+        }}
+      >
+        {text}
+      </button>
+    );
+  }
+  const showTags =
+    includeTagIds.length > 0 || recipients.some((row) => tagsFor(row).length);
   const entries = recipients.map((recipient) => {
     const status = getRecipientStatus(recipient.status);
     const failed = recipient.status === 'failed';
@@ -129,7 +186,10 @@ export function BroadcastRecipientList({
       name: recipient.contact
         ? contactDisplayName(recipient.contact)
         : tStatus('unknown'),
-      tags: tagsFor(recipient).filter((tag) => targetTagIds.has(tag.id)),
+      tags: tagsFor(recipient),
+      conversation: (recipient.contact as { conversation_id?: string } | null)
+        ?.conversation_id,
+      contactId: recipient.contact_id,
       phoneBlock,
       statusChip,
       stamps,
@@ -147,6 +207,8 @@ export function BroadcastRecipientList({
           ({
             id,
             name,
+            conversation,
+            contactId,
             tags,
             phoneBlock,
             statusChip,
@@ -162,14 +224,22 @@ export function BroadcastRecipientList({
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="font-semibold wrap-anywhere">{name}</h3>
+                  <h3 className="font-semibold wrap-anywhere">
+                    {name} {messageAction(contactId, conversation)}
+                  </h3>
                   <div className="text-muted-foreground text-xs wrap-anywhere">
                     {phoneBlock}
                   </div>
                 </div>
                 {statusChip}
               </div>
-              <TagChips tags={tags} tone="include" />
+              <div
+                title={tags.map((t) => t.name).join(', ')}
+                className="flex min-w-0 items-center gap-1 [&>div]:min-w-0 [&>div>span>span:last-child]:truncate"
+              >
+                <TagChips tags={tags.slice(0, 1)} tone="include" />
+                {tags.length > 1 && <span>+{tags.length - 1}</span>}
+              </div>
               {(stamps.length > 0 || attempts > 1) && (
                 <dl className="border-border text-muted-foreground grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t pt-2 text-xs">
                   {stamps.map(({ label, value, tint, at }) => (
@@ -212,7 +282,7 @@ export function BroadcastRecipientList({
               <TableHead className="text-muted-foreground">
                 {t('table.phone')}
               </TableHead>
-              {targetTagIds.size > 0 && (
+              {showTags && (
                 <TableHead className="text-muted-foreground">
                   {t('table.tags')}
                 </TableHead>
@@ -240,6 +310,8 @@ export function BroadcastRecipientList({
               ({
                 id,
                 name,
+                conversation,
+                contactId,
                 tags,
                 phoneBlock,
                 statusChip,
@@ -251,15 +323,21 @@ export function BroadcastRecipientList({
               }) => (
                 <TableRow key={id} className="border-border">
                   <TableCell className="text-foreground max-w-xs truncate font-medium">
-                    {name}
+                    {name} {messageAction(contactId, conversation)}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {phoneBlock}
                   </TableCell>
-                  {targetTagIds.size > 0 && (
+                  {showTags && (
                     <TableCell className="max-w-64 whitespace-normal">
                       {tags.length ? (
-                        <TagChips tags={tags} tone="include" />
+                        <div
+                          title={tags.map((t) => t.name).join(', ')}
+                          className="flex min-w-0 items-center gap-1 [&>div]:min-w-0 [&>div>span>span:last-child]:truncate"
+                        >
+                          <TagChips tags={tags.slice(0, 1)} tone="include" />
+                          {tags.length > 1 && <span>+{tags.length - 1}</span>}
+                        </div>
                       ) : (
                         '—'
                       )}

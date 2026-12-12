@@ -33,6 +33,25 @@ export function BroadcastDuration({
   const time = parts.days
     ? t('days', { days: parts.days, time: parts.time })
     : parts.time;
+  if (!showLabel && broadcast.prior_runs?.length)
+    return (
+      <details>
+        <summary className="cursor-pointer">{time}</summary>
+        {broadcast.prior_runs.map(({ start, finish }, i) => {
+          const duration = durationParts(
+            Date.parse(finish) - Date.parse(start)
+          );
+          return (
+            <div key={start}>
+              #{i + 1} · {new Date(start).toLocaleString()} ·{' '}
+              {duration.days
+                ? t('days', { days: duration.days, time: duration.time })
+                : duration.time}
+            </div>
+          );
+        })}
+      </details>
+    );
   return (
     <span
       className="text-muted-foreground block font-normal tabular-nums"
