@@ -26,7 +26,19 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { uploadAccountMedia } from '@/lib/storage/upload-media';
+import { whatsappClipboard } from '@/lib/editor/clipboard';
+import {
+  Copy as CopyIcon,
+  ExternalLink,
+  Phone,
+  Reply,
+  Send,
+  Trash2 as Discard,
+} from 'lucide-react';
+import {
+  deleteAccountMedia,
+  uploadAccountMedia,
+} from '@/lib/storage/upload-media';
 import { checkMediaFile, MEDIA_SPECS } from '@/lib/media-specs';
 import { useAuth } from '@/hooks/use-auth';
 import { useCan } from '@/hooks/use-can';
@@ -163,7 +175,13 @@ export function TemplateManager() {
   const t = useTranslations('Settings.templates');
   const locale = useLocale();
   const supabase = createClient();
-  const { user, accountId, profileLoading, loading: authLoading } = useAuth();
+  const {
+    user,
+    accountId,
+    defaultCurrency,
+    profileLoading,
+    loading: authLoading,
+  } = useAuth();
   // Templates are settings-class data: the APIs require admin+.
   const canEdit = useCan('edit-settings');
 
@@ -180,6 +198,61 @@ export function TemplateManager() {
   // submit handler from POST /submit to PATCH /[id] and changes the
   // dialog title + CTA. Set to the template id to pre-fill from a row.
   const [editingId, setEditingId] = useState<string | null>(null);
+  const u = useTranslations('Updates');
+  const root = useTranslations();
+  const quality = (rating: string) =>
+    rating === 'GREEN'
+      ? u('high')
+      : rating === 'YELLOW'
+        ? u('medium')
+        : rating === 'RED'
+          ? u('low')
+          : rating;
+  const draftKey =
+    accountId && user ? 'template-draft:' + accountId + ':' + user.id : '';
+  const [draftStored, setDraftStored] = useState(false);
+  const [draftOwner, setDraftOwner] = useState('');
+  const [initial, setInitial] = useState('');
+  const uploads = useRef(new Map<string, string>());
+  const dirty =
+    dialogOpen &&
+    !editingId &&
+    draftOwner === draftKey &&
+    !!draftKey &&
+    JSON.stringify(form) !== initial;
+  useEffect(() => {
+    if (!dialogOpen || editingId || !draftKey || draftOwner !== draftKey)
+      return;
+    try {
+      if (dirty) localStorage.setItem(draftKey, JSON.stringify(form));
+      else localStorage.removeItem(draftKey);
+      queueMicrotask(() => setDraftStored(dirty));
+    } catch {
+      queueMicrotask(() => setDraftStored(false));
+      toast.error(u('failed'));
+    }
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dialogOpen, editingId, draftKey, draftOwner, dirty, form, u]);
+  function clearDraft(keep?: string) {
+    if (!draftKey || draftOwner !== draftKey) return;
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      toast.error(u('failed'));
+    }
+    for (const [url, path] of uploads.current)
+      if (url !== keep)
+        void deleteAccountMedia('chat-media', path).catch(() =>
+          toast.error(u('failed'))
+        );
+    uploads.current.clear();
+  }
   const editingTemplate = templates.find((item) => item.id === editingId);
   const editingRemote = Boolean(editingTemplate?.meta_template_id);
   // Deleted-on-Meta templates open read-only: there is nothing to edit.
@@ -280,6 +353,35 @@ export function TemplateManager() {
     };
   }
 
+  useEffect(() => {
+    if (
+      !dialogOpen ||
+      !canEdit ||
+      !editingTemplate?.meta_template_id ||
+      editingTemplate.header_type !== 'image' ||
+      editingTemplate.header_media_url
+    )
+      return;
+    const controller = new AbortController();
+    fetch('/api/whatsapp/templates/' + editingTemplate.id, {
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (!controller.signal.aborted && data?.image)
+          setForm((previous) =>
+            previous.header_media_url &&
+            previous.header_media_url !== editingTemplate.header_handle
+              ? previous
+              : { ...previous, header_media_url: data.image }
+          );
+      })
+      .catch(() => {
+        /* Keep the local sample or allow manual upload. */
+      });
+    return () => controller.abort();
+  }, [editingTemplate, dialogOpen, canEdit]);
+
   function openEdit(template: MessageTemplate) {
     setViewOnly(false);
     setEditingId(template.id);
@@ -289,7 +391,11 @@ export function TemplateManager() {
       language: template.language || 'en_US',
       header_format: (template.header_type ?? 'none') as HeaderFormat,
       header_content: template.header_content ?? '',
-      header_media_url: template.header_media_url ?? '',
+      header_media_url:
+        template.header_media_url ||
+        (template.header_handle?.startsWith('https://')
+          ? template.header_handle
+          : ''),
       header_sample: template.sample_values?.header?.[0] ?? '',
       body_text: template.body_text,
       body_samples: template.sample_values?.body ?? [],
@@ -307,17 +413,43 @@ export function TemplateManager() {
   function openCreate() {
     setViewOnly(false);
     setEditingId(null);
-    setForm({
+    if (draftOwner !== draftKey) uploads.current.clear();
+    setDraftOwner(draftKey);
+    const language = document.cookie
+      .split('; ')
+      .some((c) => c.startsWith('NEXT_LOCALE='))
+      ? locale
+      : defaultCurrency === 'IDR'
+        ? 'id'
+        : defaultCurrency === 'KRW'
+          ? 'ko'
+          : locale;
+    const fresh = {
       ...emptyForm,
-      language: TEMPLATE_LANGUAGES.some((language) => language.code === locale)
-        ? locale
-        : 'en_US',
-    });
+      language: language === 'en' ? 'en_US' : language,
+    };
+    setInitial(JSON.stringify(fresh));
+    try {
+      const saved = draftKey && localStorage.getItem(draftKey);
+      const draft = saved && JSON.parse(saved);
+      setForm(
+        draft &&
+          Array.isArray(draft.body_samples) &&
+          typeof draft.body_text === 'string' &&
+          Array.isArray(draft.buttons)
+          ? { ...fresh, ...draft }
+          : fresh
+      );
+    } catch {
+      setForm(fresh);
+    }
     setDialogOpen(true);
   }
 
   function handleDialogOpenChange(open: boolean) {
-    if (submitting) return;
+    if (submitting || uploadingHeader) return;
+    if (!open && !editingId && !dirty) clearDraft();
+    if (!open && dirty && !confirm(root('DraftNotice'))) return;
     setDialogOpen(open);
     if (!open) {
       setEditingId(null);
@@ -366,6 +498,7 @@ export function TemplateManager() {
             ? t('toastSubmitEditSuccess')
             : t('toastSubmitNewSuccess')
       );
+      if (!editingId) clearDraft(buildSubmitPayload().header_media_url);
       setDialogOpen(false);
       setForm(emptyForm);
       setEditingId(null);
@@ -567,7 +700,8 @@ export function TemplateManager() {
     }
     setUploadingHeader(true);
     try {
-      const { publicUrl } = await uploadAccountMedia('chat-media', file);
+      const { publicUrl, path } = await uploadAccountMedia('chat-media', file);
+      if (!editingId) uploads.current.set(publicUrl, path);
       setForm((f) => ({ ...f, header_media_url: publicUrl }));
       toast.success(t('toastUploadSuccess'));
     } catch (err) {
@@ -724,7 +858,7 @@ export function TemplateManager() {
                         }`}
                         title="Meta quality score"
                       >
-                        {template.quality_score}
+                        {quality(template.quality_score)}
                       </span>
                     )}
                   </div>
@@ -761,6 +895,14 @@ export function TemplateManager() {
                   ? t('dialogEditTitle')
                   : t('dialogNewTitle')}
             </DialogTitle>
+            {dirty && draftStored && (
+              <span className="text-muted-foreground text-xs" role="status">
+                {root('DraftStored')}
+              </span>
+            )}
+            {editingTemplate?.quality_score && (
+              <span>{quality(editingTemplate.quality_score)}</span>
+            )}
             <DialogDescription className="text-muted-foreground">
               {viewOnly
                 ? t('dialogViewDesc')
@@ -1038,6 +1180,30 @@ export function TemplateManager() {
                   disabled={viewOnly || submitting}
                   placeholder={t('bodyPlaceholder')}
                   value={form.body_text}
+                  onPaste={(event) => {
+                    const html = event.clipboardData.getData('text/html');
+                    if (!html) return;
+                    const text = whatsappClipboard(html);
+                    if (
+                      !text ||
+                      text === event.clipboardData.getData('text/plain')
+                    )
+                      return;
+                    event.preventDefault();
+                    const field = event.currentTarget;
+                    const available =
+                      field.maxLength -
+                      field.value.length +
+                      field.selectionEnd -
+                      field.selectionStart;
+                    field.setRangeText(
+                      text.slice(0, available),
+                      field.selectionStart,
+                      field.selectionEnd,
+                      'end'
+                    );
+                    setForm({ ...form, body_text: field.value });
+                  }}
                   onValueChange={(body_text) => setForm({ ...form, body_text })}
                   rows={4}
                   maxLength={TEMPLATE_LIMITS.bodyMaxLength}
@@ -1145,24 +1311,28 @@ export function TemplateManager() {
                                 value="QUICK_REPLY"
                                 className="text-popover-foreground focus:bg-muted focus:text-popover-foreground"
                               >
+                                <Reply className="size-4" />
                                 {t('btnQuickReply')}
                               </SelectItem>
                               <SelectItem
                                 value="URL"
                                 className="text-popover-foreground focus:bg-muted focus:text-popover-foreground"
                               >
+                                <ExternalLink className="size-4" />
                                 {t('btnUrl')}
                               </SelectItem>
                               <SelectItem
                                 value="PHONE_NUMBER"
                                 className="text-popover-foreground focus:bg-muted focus:text-popover-foreground"
                               >
+                                <Phone className="size-4" />
                                 {t('btnPhone')}
                               </SelectItem>
                               <SelectItem
                                 value="COPY_CODE"
                                 className="text-popover-foreground focus:bg-muted focus:text-popover-foreground"
                               >
+                                <CopyIcon className="size-4" />
                                 {t('btnCopyCode')}
                               </SelectItem>
                             </SelectContent>
@@ -1251,6 +1421,16 @@ export function TemplateManager() {
 
           {submitting && (
             <p role="status" className="text-muted-foreground text-sm">
+              <progress
+                aria-label={t(
+                  submitStage === 'sending'
+                    ? 'submitProgressSending'
+                    : 'submitProgressRefreshing'
+                )}
+                className="accent-primary block h-2 w-full"
+                max={3}
+                value={submitStage === 'sending' ? 1 : 2}
+              />
               {t(
                 submitStage === 'sending'
                   ? 'submitProgressSending'
@@ -1259,17 +1439,38 @@ export function TemplateManager() {
             </p>
           )}
           <DialogFooter className="bg-popover border-border">
+            {dirty && (
+              <Button
+                variant="ghost"
+                disabled={submitting || uploadingHeader}
+                onClick={() => {
+                  if (confirm(root('DiscardDraft') + '?')) {
+                    clearDraft();
+                    setDialogOpen(false);
+                    setForm(emptyForm);
+                  }
+                }}
+              >
+                <Discard />
+                {root('DiscardDraft')}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => handleDialogOpenChange(false)}
               className="border-border text-muted-foreground hover:bg-muted"
             >
+              <X className="size-4" />
               {viewOnly ? t('close') : t('cancel')}
             </Button>
             {!viewOnly && (
               <Button
                 onClick={handleSubmit}
-                disabled={submitting || form.category === 'Authentication'}
+                disabled={
+                  uploadingHeader ||
+                  submitting ||
+                  form.category === 'Authentication'
+                }
                 className="bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 {submitting ? (
@@ -1278,9 +1479,15 @@ export function TemplateManager() {
                     {editingId ? t('saving') : t('submitting')}
                   </>
                 ) : editingId ? (
-                  t('saveResubmit')
+                  <>
+                    <Send className="size-4" />
+                    {t('saveResubmit')}
+                  </>
                 ) : (
-                  t('submitApproval')
+                  <>
+                    <Send className="size-4" />
+                    {t('submitApproval')}
+                  </>
                 )}
               </Button>
             )}
