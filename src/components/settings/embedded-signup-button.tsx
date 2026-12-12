@@ -97,12 +97,20 @@ declare global {
   }
 }
 
+/**
+ * True when the website is set up for Embedded Signup, whether or not
+ * it can run here. The mobile app uses it to offer the website instead.
+ */
+export function isEmbeddedSignupOnWebsite(): boolean {
+  return Boolean(FB_APP_ID && ES_CONFIG_ID);
+}
+
 /** True only when this instance is actually set up for Embedded Signup. */
 export function isEmbeddedSignupConfigured(): boolean {
   // Facebook's login popup can't run inside the mobile app, so the app
   // always shows the manual form; connect through the website instead.
   if (IS_MOBILE_APP) return false;
-  return Boolean(FB_APP_ID && ES_CONFIG_ID);
+  return isEmbeddedSignupOnWebsite();
 }
 
 export function EmbeddedSignupButton({

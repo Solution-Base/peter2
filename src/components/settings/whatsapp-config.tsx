@@ -47,6 +47,7 @@ import {
 } from '@/components/ui/accordion';
 import type { WhatsAppConfig as WhatsAppConfigType } from '@/types';
 import { API_BASE_URL, IS_MOBILE_APP } from '@/lib/mobile/config';
+import { ConnectOnWebsiteCard } from './connect-on-website';
 
 const MASKED_TOKEN = '••••••••••••••••';
 
@@ -543,6 +544,13 @@ export function WhatsAppConfig() {
         <EmbeddedSignupButton
           canEdit={canEdit}
           onConnected={() => {
+            if (accountId) void fetchConfig(accountId);
+          }}
+        />
+        {/* The mobile app sends Embedded Signup to the website. */}
+        <ConnectOnWebsiteCard
+          canEdit={canEdit}
+          onReturn={() => {
             if (accountId) void fetchConfig(accountId);
           }}
         />

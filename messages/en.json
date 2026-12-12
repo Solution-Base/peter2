@@ -1907,6 +1907,9 @@
       "step4_5": "Subscribe to \"messages\" webhook field",
       "metaDocs": "Meta WhatsApp API Documentation",
       "embeddedSignup": {
+        "websiteDescription": "Facebook's sign-up can't run inside the app. Open your website, sign in and connect there. This app picks it up when you come back.",
+        "websiteButton": "Connect on the website",
+        "websiteOpenFailed": "Could not open the website. Try again.",
         "title": "Connect with Facebook",
         "description": "Onboard in a pop-up instead of copying credentials by hand. Works with a number you already use in the WhatsApp Business app.",
         "connectButton": "Connect WhatsApp",
@@ -2189,5 +2192,9 @@
   "Search": {
     "clear": "Clear search",
     "loading": "Loading results"
+  },
+  "Offline": {
+    "notice": "You're offline. Showing what was saved on this phone, which may be out of date. Messages can't be sent until you're back online.",
+    "retry": "Retry"
   }
 }

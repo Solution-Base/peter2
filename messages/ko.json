@@ -1907,6 +1907,9 @@
       "appSecretHint": "저장 시 암호화되며 저장 후에는 다시 표시되지 않습니다.",
       "appSecretStoredHint": "저장된 시크릿이 있습니다. 유지하려면 비워 두고, 교체하려면 새 값을 입력하세요.",
       "embeddedSignup": {
+        "websiteDescription": "Facebook 가입 절차는 앱 안에서 실행할 수 없습니다. 웹사이트를 열어 로그인한 뒤 연결하세요. 돌아오면 앱에 연결이 반영됩니다.",
+        "websiteButton": "웹사이트에서 연결",
+        "websiteOpenFailed": "웹사이트를 열 수 없습니다. 다시 시도하세요.",
         "title": "Facebook으로 연결",
         "description": "인증 정보를 직접 복사하는 대신 팝업에서 온보딩하세요. 이미 WhatsApp Business 앱에서 사용 중인 번호도 연결할 수 있습니다.",
         "connectButton": "WhatsApp 연결",
@@ -2189,5 +2192,9 @@
   "Search": {
     "clear": "검색 지우기",
     "loading": "결과 불러오는 중"
+  },
+  "Offline": {
+    "notice": "오프라인 상태입니다. 이 휴대폰에 저장된 내용을 표시하며, 최신 정보가 아닐 수 있습니다. 다시 온라인이 될 때까지 메시지를 보낼 수 없습니다.",
+    "retry": "다시 시도"
   }
 }

@@ -1907,6 +1907,9 @@
       "step4_5": "Berlangganan kolom webhook \"messages\"",
       "metaDocs": "Dokumentasi Meta WhatsApp API",
       "embeddedSignup": {
+        "websiteDescription": "Pendaftaran Facebook tidak dapat berjalan di dalam aplikasi. Buka situs web Anda, masuk, lalu hubungkan di sana. Aplikasi ini akan memuatnya saat Anda kembali.",
+        "websiteButton": "Hubungkan di situs web",
+        "websiteOpenFailed": "Tidak dapat membuka situs web. Coba lagi.",
         "title": "Hubungkan dengan Facebook",
         "description": "Onboarding lewat pop-up, tanpa menyalin kredensial satu per satu. Bisa dipakai untuk nomor yang sudah Anda gunakan di aplikasi WhatsApp Business.",
         "connectButton": "Hubungkan WhatsApp",
@@ -2189,5 +2192,9 @@
   "Search": {
     "clear": "Hapus pencarian",
     "loading": "Memuat hasil"
+  },
+  "Offline": {
+    "notice": "Anda sedang offline. Menampilkan data yang tersimpan di ponsel ini, yang mungkin sudah tidak terbaru. Pesan tidak dapat dikirim sampai Anda kembali online.",
+    "retry": "Coba lagi"
   }
 }
