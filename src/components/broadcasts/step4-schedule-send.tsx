@@ -94,7 +94,21 @@ export function Step4ScheduleSend({
   const [showConfirm, setShowConfirm] = useState(false);
   // Re-read whenever the confirmation opens or the page comes back into
   // view, so a speed changed in Settings in another tab shows here.
-  const sendSpeed = useCurrentSendSpeed(showConfirm);
+  const sendSpeed = useCurrentSendSpeed(true);
+  const reachText = useTranslations('ReachInfo');
+  const [tier, setTier] = useState<{
+    limit: number;
+    source: string;
+    quality?: string;
+  } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/broadcasts/recipient-limit', { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setTier)
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   const [showSchedule, setShowSchedule] = useState(false);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
   const [formatted, setFormatted] = useState(true);
@@ -303,7 +317,32 @@ export function Step4ScheduleSend({
             </div>
           </div>
 
-          {/* Recipients */}
+          <div className="text-muted-foreground flex flex-wrap gap-3 text-sm">
+            <span>
+              {reachText('limit')} ·{' '}
+              {tier?.source === 'meta'
+                ? tier.limit === Number.MAX_SAFE_INTEGER
+                  ? '∞'
+                  : tier.limit.toLocaleString()
+                : reachText('unknown')}
+            </span>
+            <span>
+              {reachText('quality')} · {tier?.quality || reachText('unknown')}
+            </span>
+            {sendSpeed && (
+              <span>
+                {sendSpeed} {reachText('mps')}
+              </span>
+            )}
+            {tier?.source === 'meta' && reach > tier.limit && (
+              <strong
+                role="alert"
+                className="text-amber-700 dark:text-amber-300"
+              >
+                {reachText('exceeds')}
+              </strong>
+            )}
+          </div>
           {resolved && (
             <BroadcastCostEstimate
               resolved={resolved}

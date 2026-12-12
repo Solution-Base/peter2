@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { withRetry } from '@/lib/supabase/batching';
 import { useAuth } from '@/hooks/use-auth';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -24,6 +25,7 @@ export function BroadcastCostEstimate({
   category: PriceCategory;
 }) {
   const t = useTranslations('Broadcasts.wizard.cost');
+  const root = useTranslations();
   const locale = useLocale();
   const { defaultCurrency } = useAuth();
   const [result, setResult] = useState<{
@@ -31,41 +33,47 @@ export function BroadcastCostEstimate({
     currency: string;
     category: PriceCategory;
     count: number;
+    excluded?: number;
     maximum: number | null;
   } | null>(null);
   useEffect(() => {
     let cancelled = false;
     async function calculate() {
       const db = createClient();
-      let maximum = 0;
+      let maximum = 0,
+        excluded = 0;
       for (let offset = 0; offset < count;) {
-        const rows = await fetchAudiencePage(
-          db,
-          resolved,
-          offset,
-          Math.min(1000, count - offset)
+        const rows = await withRetry(() =>
+          fetchAudiencePage(db, resolved, offset, Math.min(500, count - offset))
         );
-        if (cancelled) return;
+        if (cancelled) return { maximum: null, excluded: 0 };
         if (!rows.length)
           throw new Error('Audience changed during estimation.');
-        maximum += estimateBroadcastCost(
-          rows.map((row) => row.phone),
-          category,
-          defaultCurrency
-        ).maximum;
+        for (const row of rows) {
+          try {
+            maximum += estimateBroadcastCost(
+              [row.phone],
+              category,
+              defaultCurrency
+            ).maximum;
+          } catch {
+            excluded++;
+          }
+        }
         offset += rows.length;
       }
-      return maximum;
+      return { maximum: excluded === count ? null : maximum, excluded };
     }
     void calculate()
-      .then((maximum) => {
+      .then(({ maximum, excluded }) => {
         if (!cancelled)
           setResult({
             resolved,
             currency: defaultCurrency,
             category,
             count,
-            maximum: maximum ?? null,
+            maximum,
+            excluded,
           });
       })
       .catch(() => {
@@ -89,6 +97,7 @@ export function BroadcastCostEstimate({
     result.count === count
       ? result
       : null;
+  const priced = count - (current?.excluded ?? 0);
   const money = (amount: number) =>
     new Intl.NumberFormat(locale, {
       style: 'currency',
@@ -106,12 +115,17 @@ export function BroadcastCostEstimate({
           ? t('loading')
           : current.maximum == null
             ? t('unavailable', { currency: defaultCurrency })
-            : `${money(deliveryCostRange(current.maximum, count).minimum)} – ${money(current.maximum)}`}
+            : `${money(deliveryCostRange(current.maximum, priced).minimum)} – ${money(current.maximum)}`}
       </p>
+      {!!current?.excluded && (
+        <p className="text-amber-700 dark:text-amber-300">
+          {root('Unpriced')} · {current.excluded}
+        </p>
+      )}
       <p className="text-muted-foreground text-xs leading-relaxed">
         {t('deliveries', {
-          minimum: Math.ceil((count * 9) / 10),
-          total: count,
+          minimum: Math.ceil((priced * 9) / 10),
+          total: priced,
         })}{' '}
         {t('assumptions')}
       </p>

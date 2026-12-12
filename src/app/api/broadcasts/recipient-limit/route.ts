@@ -20,7 +20,7 @@ import { NextResponse } from 'next/server';
 
 import { requireRole, toErrorResponse } from '@/lib/auth/account';
 import { decrypt } from '@/lib/whatsapp/encryption';
-import { getMessagingLimit } from '@/lib/whatsapp/meta-api';
+import { verifyPhoneNumber, getMessagingLimit } from '@/lib/whatsapp/meta-api';
 import { recipientLimitForTier } from '@/lib/whatsapp/broadcast-limits';
 
 export async function GET() {
@@ -45,12 +45,18 @@ export async function GET() {
     // Live Meta lookup — never throws (see getMessagingLimit), so a
     // network hiccup here degrades to the flat conservative default
     // instead of failing the whole request.
-    const messagingLimit = await getMessagingLimit({
+    const args = {
       phoneNumberId: config.phone_number_id,
       accessToken: decrypt(config.access_token),
+    };
+    const [limit, phone] = await Promise.all([
+      getMessagingLimit(args),
+      verifyPhoneNumber(args).catch(() => null),
+    ]);
+    return NextResponse.json({
+      ...recipientLimitForTier(limit?.tier),
+      quality: phone?.quality_rating,
     });
-
-    return NextResponse.json(recipientLimitForTier(messagingLimit?.tier));
   } catch (error) {
     console.error('Error in recipient-limit GET:', error);
     return toErrorResponse(error);
