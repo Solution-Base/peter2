@@ -1,4 +1,13 @@
 {
+  "DraftStored": "Draft saved on this device",
+  "Insights": {"title": "Cost insights", "cost": "Estimated spend", "perDelivery": "Per delivery", "perClick": "Per tracked clicker", "perRead": "Per read", "perReply": "Per engaged recipient", "rates": "Current list rates for deliveries, excluding taxes, discounts and free eligibility."},
+  "Business": {"title": "WhatsApp Business profile", "about": "About", "address": "Address", "description": "Description", "email": "Email", "vertical": "Category", "websites": "Website", "photo": "Profile picture", "save": "Save profile", "saved": "Profile saved", "retry": "Retry"},
+  "ServiceWindow": "Free service replies",
+  "Unpriced": "Recipients excluded from this estimate",
+  "ReachInfo": {"limit": "Messaging limit", "quality": "Quality", "exceeds": "Audience exceeds the messaging limit", "unknown": "Unknown", "mps": "messages/s"},
+  "DiscardDraft": "Discard draft",
+  "DraftNotice": "Close and keep this draft on this device?",
+  "Updates": {"archive": "Archive", "archived": "Archived", "restore": "Restore", "load": "Could not load recipients. Try again.", "tags": "All tags", "message": "Message", "preview": "Preview", "delete": "Delete note?", "failed": "Please try again.", "high": "High", "medium": "Medium", "low": "Low", "connect": "Connect WhatsApp", "tracking": "If signup is blocked, temporarily disable tracking prevention for this site and enable it again afterwards."},
   "LoginPage": {
     "titleAccept": "Sign in to accept",
     "titleWelcome": "Welcome back",

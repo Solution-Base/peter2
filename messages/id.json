@@ -1,4 +1,13 @@
 {
+  "DraftStored": "Draf disimpan di perangkat ini",
+  "Insights": {"title": "Insight biaya", "cost": "Estimasi biaya", "perDelivery": "Per terkirim", "perClick": "Per penerima yang mengeklik", "perRead": "Per dibaca", "perReply": "Per penerima yang merespons", "rates": "Tarif saat ini untuk pesan terkirim, tanpa pajak, diskon, atau kelayakan gratis."},
+  "Business": {"title": "Profil WhatsApp Business", "about": "Tentang", "address": "Alamat", "description": "Deskripsi", "email": "Email", "vertical": "Kategori", "websites": "Situs web", "photo": "Foto profil", "save": "Simpan profil", "saved": "Profil disimpan", "retry": "Coba lagi"},
+  "ServiceWindow": "Balasan layanan gratis",
+  "Unpriced": "Penerima yang tidak termasuk dalam estimasi",
+  "ReachInfo": {"limit": "Batas pesan", "quality": "Kualitas", "exceeds": "Penerima melebihi batas pesan", "unknown": "Tidak diketahui", "mps": "pesan/detik"},
+  "DiscardDraft": "Hapus draf",
+  "DraftNotice": "Tutup dan simpan draf di perangkat ini?",
+  "Updates": {"archive": "Arsipkan", "archived": "Diarsipkan", "restore": "Pulihkan", "load": "Gagal memuat penerima. Coba lagi.", "tags": "Semua tag", "message": "Pesan", "preview": "Pratinjau", "delete": "Hapus catatan?", "failed": "Coba lagi.", "high": "Tinggi", "medium": "Sedang", "low": "Rendah", "connect": "Hubungkan WhatsApp", "tracking": "Jika pendaftaran diblokir, nonaktifkan sementara pencegahan pelacakan untuk situs ini lalu aktifkan kembali."},
   "LoginPage": {
     "titleAccept": "Masuk untuk menerima",
     "titleWelcome": "Selamat datang kembali",

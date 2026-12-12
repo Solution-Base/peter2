@@ -1,4 +1,13 @@
 {
+  "DraftStored": "이 기기에 초안 저장됨",
+  "Insights": {"title": "비용 분석", "cost": "예상 지출", "perDelivery": "전달당", "perClick": "링크 클릭 수신자당", "perRead": "읽음당", "perReply": "응답 수신자당", "rates": "현재 전달 단가 기준이며 세금, 할인, 무료 적용은 제외됩니다."},
+  "Business": {"title": "WhatsApp 비즈니스 프로필", "about": "소개", "address": "주소", "description": "설명", "email": "이메일", "vertical": "업종", "websites": "웹사이트", "photo": "프로필 사진", "save": "프로필 저장", "saved": "저장됨", "retry": "다시 시도"},
+  "ServiceWindow": "무료 서비스 답장",
+  "Unpriced": "예상 비용에서 제외된 수신자",
+  "ReachInfo": {"limit": "메시지 한도", "quality": "품질", "exceeds": "수신자가 메시지 한도를 초과합니다", "unknown": "알 수 없음", "mps": "메시지/초"},
+  "DiscardDraft": "초안 삭제",
+  "DraftNotice": "닫고 이 기기에 초안을 저장할까요?",
+  "Updates": {"archive": "보관", "archived": "보관함", "restore": "복원", "load": "수신자를 불러올 수 없습니다. 다시 시도하세요.", "tags": "모든 태그", "message": "메시지", "preview": "미리보기", "delete": "메모를 삭제할까요?", "failed": "다시 시도하세요.", "high": "높음", "medium": "중간", "low": "낮음", "connect": "WhatsApp 연결", "tracking": "가입이 차단되면 이 사이트에서 추적 방지를 잠시 해제하고 완료한 후 다시 켜세요."},
   "LoginPage": {
     "titleAccept": "로그인하여 수락하기",
     "titleWelcome": "다시 오신 것을 환영합니다",
