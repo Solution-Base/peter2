@@ -1,7 +1,7 @@
 'use client';
 
-import { useMemo } from 'react';
-import { differenceInHours } from 'date-fns';
+import { useEffect, useMemo, useState } from 'react';
+import { sessionWindow } from '@/lib/inbox/session-window';
 import { useTranslations } from 'next-intl';
 
 import type { Message } from '@/types';
@@ -10,24 +10,24 @@ import type { Message } from '@/types';
 export function useSessionInfo(messages: Message[]) {
   const t = useTranslations('Inbox.sessionTimer');
 
-  return useMemo(() => {
-    if (!messages.length) return { expired: false, remaining: '' };
-
-    const lastCustomerMsg = [...messages]
-      .reverse()
-      .find((m) => m.sender_type === 'customer');
-    if (!lastCustomerMsg) {
-      return { expired: true, remaining: t('noCustomerMessages') };
-    }
-
-    const hoursSince = differenceInHours(new Date(), new Date(lastCustomerMsg.created_at));
-    if (hoursSince >= 24) return { expired: true, remaining: t('expired') };
-
-    const hoursLeft = 24 - hoursSince;
-    const remaining =
-      hoursLeft >= 1
-        ? t('xhRemaining', { hours: Math.floor(hoursLeft) })
-        : t('xmRemaining', { minutes: Math.floor(hoursLeft * 60) });
-    return { expired: false, remaining };
-  }, [messages, t]);
+  const last = useMemo(
+    () => messages.findLast((m) => m.sender_type === 'customer')?.created_at,
+    [messages]
+  );
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!last) return;
+    const timer = setInterval(() => tick((n) => n + 1), 30000);
+    return () => clearInterval(timer);
+  }, [last]);
+  if (!last) return { expired: true, remaining: t('noCustomerMessages') };
+  const { expired, hoursLeft, minutesLeft } = sessionWindow(last);
+  return {
+    expired,
+    remaining: expired
+      ? t('expired')
+      : hoursLeft
+        ? t('xhRemaining', { hours: hoursLeft })
+        : t('xmRemaining', { minutes: minutesLeft }),
+  };
 }

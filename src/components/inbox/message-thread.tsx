@@ -222,6 +222,7 @@ export function MessageThread({
   onShowContactPanel,
 }: MessageThreadProps) {
   const t = useTranslations('Inbox.messageThread');
+  const root=useTranslations();
   const tQuote = useTranslations('Inbox.replyQuote');
   const contact =
     linkedContact ??
@@ -1033,7 +1034,7 @@ export function MessageThread({
             )}
           >
             <Clock className="h-3 w-3" />
-            {sessionInfo.remaining}
+            {!sessionInfo.expired && root('ServiceWindow')+' · '}{sessionInfo.remaining}
           </Badge>
         </div>
 

@@ -1,5 +1,3 @@
-import { differenceInHours } from 'date-fns';
-
 /**
  * The WhatsApp customer-service window.
  *
@@ -35,7 +33,7 @@ const EXPIRED: SessionWindow = { expired: true, hoursLeft: 0, minutesLeft: 0 };
  * a thread nobody has written into has no open window, and treating the
  * absence as time remaining would be the wrong way to be wrong.
  *
- * Uses whole-hour arithmetic to match the thread header's timer, so the
+ * Uses the same clock to match the thread header's timer, so the
  * list and the open conversation never disagree by a rounding step.
  */
 export function sessionWindow(
@@ -50,13 +48,12 @@ export function sessionWindow(
       : new Date(lastCustomerMessageAt);
   if (Number.isNaN(last.getTime())) return EXPIRED;
 
-  const hoursSince = differenceInHours(now, last);
-  if (hoursSince >= SESSION_WINDOW_HOURS) return EXPIRED;
-
-  const hoursLeft = SESSION_WINDOW_HOURS - hoursSince;
+  const remaining =
+    last.getTime() + SESSION_WINDOW_HOURS * 3600000 - now.getTime();
+  if (remaining <= 0) return EXPIRED;
   return {
     expired: false,
-    hoursLeft: Math.floor(hoursLeft),
-    minutesLeft: Math.floor(hoursLeft * 60),
+    hoursLeft: Math.floor(remaining / 3600000),
+    minutesLeft: Math.ceil(remaining / 60000),
   };
 }

@@ -27,11 +27,10 @@ describe('sessionWindow', () => {
   });
 
   it('falls back to minutes inside the last hour', () => {
-    // differenceInHours floors, so 23h30m elapsed leaves under an hour.
     const w = sessionWindow(hoursAgo(23.5), NOW);
     expect(w.expired).toBe(false);
-    expect(w.hoursLeft).toBe(1);
-    expect(w.minutesLeft).toBe(60);
+    expect(w.hoursLeft).toBe(0);
+    expect(w.minutesLeft).toBe(30);
   });
 
   it('treats no inbound message as expired, not as unknown', () => {
