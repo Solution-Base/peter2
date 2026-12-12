@@ -197,7 +197,7 @@ function MediaImage({
         <img
           src={src}
           alt={alt}
-          className="h-auto max-h-96 w-auto max-w-full rounded-lg object-contain"
+          className="mx-auto h-auto max-h-[min(28rem,60vh)] w-auto max-w-full rounded-lg object-contain"
           onError={() => setImgError(true)}
         />
       </button>

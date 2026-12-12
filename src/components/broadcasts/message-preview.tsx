@@ -24,6 +24,7 @@ const buttonIcons: Record<TemplateButton['type'], LucideIcon> = {
 interface Props {
   template: Pick<
     MessageTemplate,
+    | 'header_handle'
     | 'header_type'
     | 'header_content'
     | 'header_media_url'
@@ -49,7 +50,13 @@ export function BroadcastMessagePreview({
 }: Props) {
   const headerType = template.header_type;
   const imageSrc =
-    headerType === 'image' ? mediaUrl || template.header_media_url : undefined;
+    headerType === 'image'
+      ? mediaUrl ||
+        template.header_media_url ||
+        (template.header_handle?.startsWith('https://')
+          ? template.header_handle
+          : undefined)
+      : undefined;
 
   return (
     <div className="min-w-0 rounded-lg bg-[#EFEAE2] p-4 dark:bg-[#0B141A]">
@@ -69,7 +76,7 @@ export function BroadcastMessagePreview({
               <img
                 src={imageSrc}
                 alt=""
-                className="mb-1.5 h-auto max-h-80 w-auto max-w-full rounded-md object-contain"
+                className="mx-auto mb-1.5 h-auto max-h-[min(26rem,55vh)] w-auto max-w-full rounded-md object-contain"
               />
             ) : (
               <div className="mb-1.5 flex h-20 items-center justify-center rounded-md bg-black/10 text-[#667781] dark:bg-white/10 dark:text-[#E9EDEF]/60">
