@@ -45,6 +45,7 @@ export function ContactSidebar({ contact, className, session, onDeleteChat }: Co
   const tThread = useTranslations("Inbox.messageThread");
 
   const { accountId } = useAuth();
+  const u = useTranslations("Updates");
   const canAct = useCan("send-messages");
   const deleteAction = canAct && onDeleteChat ? (
     <Button variant="destructive" className="w-full" onClick={onDeleteChat}>
@@ -326,6 +327,12 @@ export function ContactSidebar({ contact, className, session, onDeleteChat }: Co
                     className="rounded-lg bg-muted px-3 py-2"
                   >
                     <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+                      {canAct && <Button className="float-right" size="icon-sm" variant="ghost" aria-label={u("delete")} title={u("delete")} onClick={async () => {
+                        if (!confirm(u("delete"))) return;
+                        const {data,error} = await createClient().from("contact_notes").delete().eq("id",note.id).eq("contact_id",contact.id).select("id").single();
+                        if (error || !data) return alert(u("failed"));
+                        setNotes(rows => rows.filter(row => row.id !== note.id));
+                      }}><Trash2 /></Button>}
                       {note.note_text}
                     </p>
                     <p className="mt-1 text-[10px] text-muted-foreground">
