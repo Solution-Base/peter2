@@ -239,6 +239,7 @@ export type MessageStatus =
   'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export interface Message {
+  from_broadcast?: boolean;
   media_filename?: string | null;
   id: string;
   conversation_id: string;
@@ -451,6 +452,8 @@ export type RecipientStatus =
   'pending' | 'sent' | 'delivered' | 'read' | 'replied' | 'failed';
 
 export interface Broadcast {
+  archived_at?: string | null;
+  prior_runs?: {start:string; finish:string}[];
   link_click_count?: number | null;
   started_at?: string | null;
   completed_at?: string | null;
@@ -494,6 +497,7 @@ export interface Broadcast {
 }
 
 export interface BroadcastRecipient {
+  inbox_body?:string|null;
   id: string;
   broadcast_id: string;
   /**
