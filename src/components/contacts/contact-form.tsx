@@ -26,7 +26,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { TagMultiSelect } from '@/components/ui/tag-multi-select';
-import { Loader2, AlertTriangle } from 'lucide-react';
+import { useCan } from '@/hooks/use-can';
+import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
+import { parseTagCell } from '@/lib/contacts/parse-contact-csv';
+import { Plus, Loader2, AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { fetchDefaultCountryCode } from '@/lib/whatsapp/phone-format';
 import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
@@ -55,7 +58,12 @@ export function ContactForm({
 }: ContactFormProps) {
   const t = useTranslations('Contacts.form');
   const supabase = createClient();
-  const { accountId } = useAuth();
+  const { accountId, user } = useAuth();
+  const canCreateTags = useCan('edit-settings');
+  const importText = useTranslations('Contacts.importModal');
+  const u = useTranslations('Updates');
+  const [pendingTags, setPendingTags] = useState('');
+  const [adding, setAdding] = useState(false);
   const isEdit = !!contact;
 
   const [name, setName] = useState('');
@@ -110,9 +118,17 @@ export function ContactForm({
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
 
+  async function fetchTags() {
+    setLoadingTags(true);
+    const { data } = await supabase.from('tags').select('*').order('name');
+    if (data) setTags(data);
+    setLoadingTags(false);
+  }
+
   useEffect(() => {
     if (open) {
       duplicateRequest.current++;
+      setPendingTags('');
       setName(contact?.name ?? '');
       setPhone(contact?.phone ?? '');
       setEmail(contact?.email ?? '');
@@ -161,13 +177,34 @@ export function ContactForm({
     }
   }
 
-  async function fetchTags() {
-    setLoadingTags(true);
-    const { data } = await supabase.from('tags').select('*').order('name');
-    if (data) setTags(data);
-    setLoadingTags(false);
+  async function addTags() {
+    if (!accountId || !user || !canCreateTags || adding) return;
+    setAdding(true);
+    try {
+      const { tagIdByKey } = await resolveImportTagIds(supabase, {
+        accountId,
+        userId: user.id,
+        tagNames: parseTagCell(pendingTags),
+        canCreateTags: true,
+      });
+      await fetchTags();
+      setSelectedTagIds((ids) =>
+        Array.from(
+          new Set([
+            ...ids,
+            ...parseTagCell(pendingTags).flatMap(
+              (name) => tagIdByKey.get(name.trim().toLowerCase()) ?? []
+            ),
+          ])
+        )
+      );
+      setPendingTags('');
+    } catch {
+      toast.error(u('failed'));
+    } finally {
+      setAdding(false);
+    }
   }
-
   function toggleTag(tagId: string) {
     setSelectedTagIds((prev) =>
       prev.includes(tagId)
@@ -231,7 +268,7 @@ export function ContactForm({
           p_phone: normalized.phone,
           p_phone_conversion:
             phone === contact?.phone
-              ? contact?.phone_conversion ?? null
+              ? (contact?.phone_conversion ?? null)
               : normalized.phone_conversion,
           p_name: name.trim() || null,
           p_email: email.trim() || null,
@@ -352,7 +389,9 @@ export function ContactForm({
             />
             <PhoneCountryWarning
               phone={phone}
-              conversion={phone === contact?.phone ? contact?.phone_conversion : undefined}
+              conversion={
+                phone === contact?.phone ? contact?.phone_conversion : undefined
+              }
             />
             {dupMatch ? (
               <div
@@ -412,6 +451,26 @@ export function ContactForm({
 
           <div className="space-y-2">
             <Label className="text-muted-foreground">{t('tagsLabel')}</Label>
+            {!isEdit && canCreateTags && (
+              <div className="flex gap-2">
+                <Input
+                  value={pendingTags}
+                  onChange={(e) => setPendingTags(e.target.value)}
+                  placeholder={importText('newTags')}
+                  aria-label={importText('newTags')}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={importText('newTags')}
+                  title={importText('newTags')}
+                  disabled={!pendingTags.trim() || adding || saving}
+                  onClick={addTags}
+                >
+                  {adding ? <Loader2 className="animate-spin" /> : <Plus />}
+                </Button>
+              </div>
+            )}
             {loadingTags ? (
               <div className="text-muted-foreground flex items-center gap-2 text-sm">
                 <Loader2 className="size-3 animate-spin" />
@@ -441,7 +500,7 @@ export function ContactForm({
             </Button>
             <Button
               type="submit"
-              disabled={saving || (!isEdit && !!dupMatch?.exact)}
+              disabled={saving || adding || (!isEdit && !!dupMatch?.exact)}
               className="bg-primary hover:bg-primary/90 text-primary-foreground"
             >
               {saving && <Loader2 className="size-4 animate-spin" />}

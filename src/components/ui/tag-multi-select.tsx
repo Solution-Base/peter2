@@ -32,9 +32,29 @@ export function TagPickerList({
   const groupName = useId();
   const [query, setQuery] = useState('');
 
+  const highlight = useMemo(
+    () =>
+      query.trim()
+        ? new RegExp(
+            '(' +
+              query
+                .trim()
+                .split(/\s+/)
+                .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+                .join('|') +
+              ')',
+            'iu'
+          )
+        : null,
+    [query]
+  );
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? tags.filter((tag) => tag.name.toLowerCase().includes(q)) : tags;
+    return q
+      ? tags.filter((tag) =>
+          q.split(/\s+/).every((word) => tag.name.toLowerCase().includes(word))
+        )
+      : tags;
   }, [tags, query]);
 
   return (
@@ -83,7 +103,13 @@ export function TagPickerList({
                 style={{ backgroundColor: tag.color }}
               />
               <span className="text-popover-foreground truncate text-sm">
-                {tag.name}
+                {highlight
+                  ? tag.name
+                      .split(highlight)
+                      .map((part, i) =>
+                        i % 2 ? <mark key={i}>{part}</mark> : part
+                      )
+                  : tag.name}
               </span>
             </label>
           ))}
