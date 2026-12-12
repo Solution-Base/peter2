@@ -21,6 +21,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendTemplateMessage, getPhoneNumberThroughput } from '@/lib/whatsapp/meta-api';
 import { fetchAllRows } from '@/lib/supabase/batching';
 import { isMetaMediaIdExpired } from '@/lib/whatsapp/media-expiry';
+import { renderTemplateBody } from './broadcast-message';
 import { uploadMediaFromUrl } from '@/lib/whatsapp/media-upload';
 import { isHeaderMediaKind, type HeaderMediaKind } from '@/lib/media-specs';
 import { decrypt } from '@/lib/whatsapp/encryption';
@@ -1317,6 +1318,7 @@ export async function deliverBroadcast(
         status: 'sent',
         sent_at: new Date().toISOString(),
         whatsapp_message_id: sentMessageId,
+        inbox_body: renderTemplateBody(plan.templateRow?.body_text,recipient.params),
         error_message: null,
       } : {
         status: 'failed',

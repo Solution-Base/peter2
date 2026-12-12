@@ -299,6 +299,7 @@ function InboxPageInner() {
           setMessages((prev) => {
             // Avoid duplicates
             if (prev.some((m) => m.id === newMsg.id)) return prev;
+            if(newMsg.from_broadcast) return [...prev,newMsg];
             // Replace optimistic message if it exists
             const withoutOptimistic = prev.filter(
               (m) => !m.id.startsWith('temp-')
@@ -307,6 +308,7 @@ function InboxPageInner() {
           });
         }
 
+        if(newMsg.from_broadcast) return;
         // Update conversation list preview. We need to know *synchronously*
         // whether the conv is already in state to decide between patching
         // the preview and triggering a hydrate — see the comment on
@@ -374,6 +376,9 @@ function InboxPageInner() {
       const conv = event.new;
 
       if (event.eventType === 'INSERT') {
+        // Broadcast-only threads have no activity timestamp. Let normal
+        // pagination load them instead of fetching every recipient at once.
+        if (!conv.last_message_at && conv.last_message_text != null) return;
         // Prepend immediately for snappy UX so the new conv shows in the
         // list right away, then hydrate to fill in the `contact` join
         // (realtime payloads never include joins). Skip both if we

@@ -1,28 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { extractTemplateVariables } from './template-validators';
 
-/**
- * Broadcast sends never write a `messages` row.
- *
- * `deliverBroadcast` posts to Meta and records the returned wamid on
- * `broadcast_recipients.whatsapp_message_id` — that's enough for the
- * status webhooks (sent/delivered/read), which look the recipient up by
- * wamid and advance the funnel. Nothing about that path needs a message
- * row, and creating one per recipient would mean a conversation per
- * recipient: a 5,000-contact broadcast would drop 5,000 threads into the
- * inbox for people who never said anything.
- *
- * Reactions are the case where that bites. A reaction is per-(target,
- * actor) state whose target is an FK to `messages.id`, so a customer
- * reacting to a broadcast has nothing to attach to and the event is
- * dropped.
- *
- * The way out is to materialize the broadcast message lazily — only once
- * someone actually engages with it. This module supplies the read half:
- * given a wamid, reconstruct what we sent. The caller decides whether to
- * persist it.
- */
-
+// Legacy sends predating migration 079 still need lazy reconstruction
+// when the first reaction arrives.
 export interface BroadcastSentMessage {
   /** The contact the broadcast went to — the reaction must match this. */
   contactId: string;
