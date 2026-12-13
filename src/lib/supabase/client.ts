@@ -4,6 +4,10 @@ import {
   type SupabaseClient,
 } from '@supabase/supabase-js';
 import { IS_MOBILE_APP } from '@/lib/mobile/config';
+import {
+  cacheStorageStore,
+  createOfflineFetch,
+} from '@/lib/mobile/offline-cache';
 
 // Singleton instance — one client shared across the whole browser session.
 // Creating multiple clients causes auth-lock contention ("Lock was released
@@ -17,9 +21,20 @@ export function createClient() {
     ? // The app's pages aren't on the API's domain, so a cookie session
       // would never reach it. The session lives in localStorage instead
       // and the API gets the access token in a header.
+      // Reads are also saved on the phone and served from there when it
+      // has no connection (see lib/mobile/offline-cache).
       createSupabaseClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        {
+          global: {
+            fetch: createOfflineFetch({
+              fetch: (input, init) => fetch(input, init),
+              store: cacheStorageStore,
+              supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL!,
+            }),
+          },
+        }
       )
     : createBrowserClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,

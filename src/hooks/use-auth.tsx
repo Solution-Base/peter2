@@ -2,6 +2,7 @@
 
 import { clearMediaCache } from "@/lib/inbox/media-cache";
 import { clearMessageCache } from "@/lib/inbox/message-cache";
+import { clearOfflineCache } from "@/lib/mobile/offline-cache";
 import {
   createContext,
   useContext,
@@ -327,7 +328,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      // Saved read copies belong to the session that made them, also
+      // when it ends without the sign-out button (e.g. it expired).
+      if (event === "SIGNED_OUT") void clearOfflineCache();
       if (!mounted) return;
       const currentUser = session?.user ?? null;
       setUser(currentUser);
@@ -359,6 +363,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Cached chats and media belong to this session only.
     clearMessageCache();
     clearMediaCache();
+    await clearOfflineCache();
     setUser(null);
     setProfile(null);
     setAccount(null);

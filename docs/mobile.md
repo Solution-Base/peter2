@@ -28,12 +28,19 @@ realtime go straight to Supabase, as on the website.
   "Connect on the website", which opens the website's WhatsApp settings
   in the phone's browser window (`@capacitor/browser`). The app reloads
   the connection when that window closes or the app comes back.
+- Offline: every read from Supabase that succeeds is also kept on the
+  phone (Cache Storage, the 200 most recent, up to 2 MB each; see
+  `src/lib/mobile/offline-cache.ts`). With no connection, the saved
+  copy of the same read is shown and a bar at the top of every page
+  says so, with a Retry button. Writes are never saved or faked: sending
+  a message offline fails as before. Saved copies belong to the user
+  who read them and are cleared on sign-out.
 
 ## Not in the app yet
 
 - Invite links (`/join/...`) and short links (`/r/...`): they open on
   the website.
-- Offline use.
+- Sending while offline (a send queue).
 
 ## Build
 
