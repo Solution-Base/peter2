@@ -101,3 +101,33 @@ export async function updateCallingSettings(
     { method: 'POST', body: { calling } }
   )
 }
+
+// ============================================================
+// Call actions
+// ============================================================
+
+export type CallAction = 'pre_accept' | 'accept' | 'reject' | 'terminate'
+
+/**
+ * Answers, declines or hangs up a call. `pre_accept` and `accept`
+ * carry our SDP answer, which must be the same for both.
+ */
+export async function sendCallAction(
+  args: PhoneArgs & { callId: string; action: CallAction; sdp?: string }
+): Promise<void> {
+  const body: Record<string, unknown> = {
+    messaging_product: 'whatsapp',
+    call_id: args.callId,
+    action: args.action,
+  }
+  if (args.action === 'pre_accept' || args.action === 'accept') {
+    if (!args.sdp) throw new Error(`${args.action} needs an SDP answer`)
+    body.session = { sdp_type: 'answer', sdp: args.sdp }
+  }
+  await metaRequest(
+    `${META_API_BASE}/${args.phoneNumberId}/calls`,
+    args.accessToken,
+    'WhatsApp did not accept the call action.',
+    { method: 'POST', body }
+  )
+}

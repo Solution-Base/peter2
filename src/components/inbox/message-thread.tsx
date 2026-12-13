@@ -1264,7 +1264,8 @@ export function MessageThread({
                       <MessageActions
                         key={msg.id}
                         message={msg}
-                        readOnly={!canAct}
+                        // WhatsApp has no replies or reactions on calls.
+                        readOnly={!canAct || msg.content_type === 'call'}
                         onReply={() => handleStartReply(msg)}
                         onDelete={
                           canManageContacts

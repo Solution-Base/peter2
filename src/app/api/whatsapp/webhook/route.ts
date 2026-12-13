@@ -27,6 +27,7 @@ import {
   type BroadcastSentMessage,
 } from '@/lib/whatsapp/broadcast-message';
 import { createLogger } from '@/lib/log';
+import { handleCallsWebhook, type CallsWebhookValue } from '@/lib/calls/webhook';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 const log = createLogger('webhook');
@@ -473,6 +474,41 @@ async function processWebhook(
         await handleMessageEchoes(
           change.value as unknown as SmbMessageEchoValue
         );
+        continue;
+      }
+
+      // WhatsApp voice calls: connect / terminate events and call
+      // statuses. Never routed through processMessage, so a call can't
+      // start a flow, an automation or an AI reply.
+      if (change.field === 'calls') {
+        await handleCallsWebhook(change.value as unknown as CallsWebhookValue, {
+          db: supabaseAdmin(),
+          resolveAccount: async (phoneNumberId) => {
+            const config = await resolveConfigByPhoneNumberId(phoneNumberId);
+            return config
+              ? { accountId: config.account_id, ownerUserId: config.user_id }
+              : null;
+          },
+          resolveChat: async ({ accountId, ownerUserId, phone, name }) => {
+            const contactOutcome = await findOrCreateContact(
+              accountId,
+              ownerUserId,
+              normalizePhone(phone),
+              name
+            );
+            if (!contactOutcome) return null;
+            const convResult = await findOrCreateConversation(
+              accountId,
+              ownerUserId,
+              contactOutcome.contact.id
+            );
+            if (!convResult) return null;
+            return {
+              contactId: contactOutcome.contact.id,
+              conversationId: convResult.conversation.id,
+            };
+          },
+        });
         continue;
       }
 

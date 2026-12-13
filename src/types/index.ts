@@ -234,7 +234,9 @@ export type ContentType =
   | 'location'
   | 'template'
   /** Customer tapped a reply button or list row on a message we sent. */
-  | 'interactive';
+  | 'interactive'
+  /** A WhatsApp voice call; details in `call_summary` (migration 080). */
+  | 'call';
 export type MessageStatus =
   'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
@@ -277,6 +279,47 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /** Only set when `content_type === 'call'`. Mirrors the `calls` row. */
+  call_summary?: CallSummary | null;
+}
+
+export type CallDirection = 'inbound' | 'outbound';
+export type CallStatus =
+  | 'ringing'
+  | 'connecting'
+  | 'active'
+  | 'ended'
+  | 'missed'
+  | 'declined'
+  | 'rejected'
+  | 'unanswered'
+  | 'failed';
+
+export interface CallSummary {
+  call_id: string;
+  direction: CallDirection;
+  status: CallStatus;
+  duration_seconds: number | null;
+  /** Who answered an incoming call or placed an outgoing one. */
+  handled_by_name: string | null;
+}
+
+/** A row of `calls` as members can read it (migration 080). */
+export interface Call {
+  id: string;
+  account_id: string;
+  conversation_id: string | null;
+  contact_id: string | null;
+  wa_call_id: string;
+  direction: CallDirection;
+  status: CallStatus;
+  offer_sdp: string | null;
+  answer_sdp: string | null;
+  handled_by: string | null;
+  answered_at: string | null;
+  ended_at: string | null;
+  duration_seconds: number | null;
+  created_at: string;
 }
 
 export type ReactionActor = 'customer' | 'agent';

@@ -285,7 +285,8 @@
       "location": "[Lokasi]",
       "template": "[Template]",
       "message": "[Pesan]",
-      "cancelReply": "Batalkan balasan"
+      "cancelReply": "Batalkan balasan",
+      "call": "Panggilan suara"
     },
     "templatePicker": {
       "sendTemplate": "Kirim template",
@@ -2227,5 +2228,50 @@
   "Offline": {
     "notice": "Anda sedang offline. Menampilkan data yang tersimpan di ponsel ini, yang mungkin sudah tidak terbaru. Pesan tidak dapat dikirim sampai Anda kembali online.",
     "retry": "Coba lagi"
+  },
+  "Calls": {
+    "voiceCall": "Panggilan suara",
+    "incoming": "Panggilan WhatsApp masuk",
+    "unknownCaller": "Penelepon tidak dikenal",
+    "answer": "Jawab",
+    "answering": "Menjawab…",
+    "decline": "Tolak",
+    "onAnotherCall": "Anda sedang dalam panggilan lain. Akhiri dulu untuk menjawab panggilan ini.",
+    "answeredElsewhere": "Panggilan ini sudah dijawab orang lain.",
+    "answerFailed": "Gagal menjawab panggilan. Silakan coba lagi.",
+    "audioFailed": "Audio panggilan tidak tersambung, jadi panggilan diakhiri.",
+    "declineFailed": "Gagal menolak panggilan.",
+    "micDenied": "Izinkan akses mikrofon di browser untuk menjawab panggilan.",
+    "micUnavailable": "Tidak ada mikrofon di perangkat ini.",
+    "notificationTitle": "Panggilan WhatsApp masuk",
+    "notificationBody": "Pelanggan sedang menelepon. Buka tab untuk menjawab.",
+    "connecting": "Menyambungkan…",
+    "mute": "Bisukan",
+    "unmute": "Bunyikan",
+    "end": "Akhiri",
+    "ended": "Panggilan berakhir",
+    "endedAfter": "Panggilan berakhir · {duration}",
+    "bubble": {
+      "incoming": "Panggilan suara masuk",
+      "outgoing": "Panggilan suara keluar",
+      "ringingIn": "Memanggil…",
+      "ringingOut": "Berdering…",
+      "onCall": "Sedang dalam panggilan",
+      "missed": "Panggilan suara tak terjawab",
+      "declined": "Panggilan suara ditolak",
+      "rejected": "Ditolak oleh pelanggan",
+      "unanswered": "Tidak dijawab",
+      "failed": "Panggilan gagal",
+      "answeredBy": "Dijawab oleh {name}",
+      "calledBy": "Ditelepon oleh {name}",
+      "declinedBy": "Ditolak oleh {name}"
+    },
+    "preview": {
+      "incoming": "Panggilan suara masuk",
+      "outgoing": "Panggilan suara keluar",
+      "missed": "Panggilan suara tak terjawab",
+      "declined": "Panggilan suara ditolak",
+      "unanswered": "Panggilan suara keluar, tidak dijawab"
+    }
   }
 }

@@ -14,7 +14,12 @@ import {
   ImageOff,
   CornerDownLeft,
   Sparkles,
+  PhoneIncoming,
+  PhoneMissed,
+  PhoneOff,
+  PhoneOutgoing,
 } from 'lucide-react';
+import { formatCallDuration } from '@/lib/calls/format';
 import { format } from 'date-fns';
 import { ReplyQuote } from './reply-quote';
 import { FormattedText } from './formatted-text';
@@ -241,10 +246,100 @@ function endsInText(message: Message): boolean {
       return !message.interactive_payload;
     case 'audio':
     case 'location':
+    case 'call':
       return false;
     default:
       return true;
   }
+}
+
+/**
+ * A WhatsApp voice call in the chat history: which way it went, how it
+ * ended, how long it lasted and who took it. Built from the call's
+ * summary, which the server rewrites as the call moves on, so the bubble
+ * updates in place over realtime.
+ */
+function CallContent({ message }: { message: Message }) {
+  const t = useTranslations('Calls');
+  const summary = message.call_summary;
+  if (!summary) {
+    return (
+      <div className="flex items-center gap-2 text-sm">
+        <PhoneIncoming className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>{message.content_text || t('voiceCall')}</span>
+      </div>
+    );
+  }
+  const inbound = summary.direction === 'inbound';
+  const unanswered = ['missed', 'declined', 'rejected', 'unanswered', 'failed'].includes(summary.status);
+  const Icon =
+    summary.status === 'missed'
+      ? PhoneMissed
+      : unanswered
+        ? PhoneOff
+        : inbound
+          ? PhoneIncoming
+          : PhoneOutgoing;
+  let title: string;
+  switch (summary.status) {
+    case 'ringing':
+    case 'connecting':
+      title = inbound ? t('bubble.ringingIn') : t('bubble.ringingOut');
+      break;
+    case 'active':
+      title = t('bubble.onCall');
+      break;
+    case 'missed':
+      title = t('bubble.missed');
+      break;
+    case 'declined':
+      title = t('bubble.declined');
+      break;
+    case 'rejected':
+      title = t('bubble.rejected');
+      break;
+    case 'unanswered':
+      title = t('bubble.unanswered');
+      break;
+    case 'failed':
+      title = t('bubble.failed');
+      break;
+    default:
+      title = inbound ? t('bubble.incoming') : t('bubble.outgoing');
+  }
+  const details: string[] = [];
+  if (summary.status === 'ended' && summary.duration_seconds != null) {
+    details.push(formatCallDuration(summary.duration_seconds));
+  }
+  if (summary.handled_by_name && (summary.status === 'ended' || summary.status === 'active')) {
+    details.push(
+      inbound
+        ? t('bubble.answeredBy', { name: summary.handled_by_name })
+        : t('bubble.calledBy', { name: summary.handled_by_name })
+    );
+  } else if (summary.handled_by_name && summary.status === 'declined') {
+    details.push(t('bubble.declinedBy', { name: summary.handled_by_name }));
+  }
+  return (
+    <div className="flex items-center gap-3 py-0.5">
+      <span
+        className={cn(
+          'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
+          summary.status === 'missed'
+            ? 'bg-destructive/15 text-destructive'
+            : 'bg-background/20'
+        )}
+      >
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm font-medium">{title}</p>
+        {details.length > 0 && (
+          <p className="text-xs opacity-80">{details.join(' · ')}</p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function MessageContent({
@@ -262,6 +357,9 @@ function MessageContent({
   trailing?: ReactNode;
 }) {
   switch (message.content_type) {
+    case 'call':
+      return <CallContent message={message} />;
+
     case 'text':
       return (
         <p className="text-sm wrap-anywhere whitespace-pre-wrap">
@@ -477,7 +575,9 @@ export function MessageBubble({
       >
         {time}
       </span>
-      {isAgent && <StatusIcon status={message.status} />}
+      {isAgent && message.content_type !== 'call' && (
+        <StatusIcon status={message.status} />
+      )}
     </span>
   );
 

@@ -13,6 +13,7 @@ import type { Conversation, ConversationStatus, Tag } from '@/types';
 import { ChevronDown, X, Clock } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { useTranslations } from 'next-intl';
+import { callPreviewKey } from '@/lib/calls/preview';
 import { SearchInput } from '@/components/ui/search-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -611,6 +612,11 @@ function ConversationItem({
     ? contactDisplayName(contact)
     : conversation.contact_name || conversation.contact_phone || t('unknown');
   const initials = displayName.charAt(0).toUpperCase();
+  const tCalls = useTranslations('Calls.preview');
+  const callKey = callPreviewKey(conversation.last_message_text);
+  const preview = callKey
+    ? `📞 ${tCalls(callKey)}`
+    : conversation.last_message_text;
 
   const handleClick = useCallback(() => {
     onSelect(conversation);
@@ -692,7 +698,7 @@ function ConversationItem({
         </div>
         <div className="mt-0.5 flex items-center justify-between gap-2">
           <p className="text-muted-foreground truncate text-xs">
-            {conversation.last_message_text || t('noMessagesYet')}
+            {preview || t('noMessagesYet')}
           </p>
           <div className="flex shrink-0 items-center gap-1.5">
             {conversation.unread_count > 0 && (

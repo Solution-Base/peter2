@@ -285,7 +285,8 @@
       "location": "[Location]",
       "template": "[Template]",
       "message": "[Message]",
-      "cancelReply": "Cancel reply"
+      "cancelReply": "Cancel reply",
+      "call": "Voice call"
     },
     "templatePicker": {
       "sendTemplate": "Send template",
@@ -2227,5 +2228,50 @@
   "Offline": {
     "notice": "You're offline. Showing what was saved on this phone, which may be out of date. Messages can't be sent until you're back online.",
     "retry": "Retry"
+  },
+  "Calls": {
+    "voiceCall": "Voice call",
+    "incoming": "Incoming WhatsApp call",
+    "unknownCaller": "Unknown caller",
+    "answer": "Answer",
+    "answering": "Answering…",
+    "decline": "Decline",
+    "onAnotherCall": "You're on another call. End it to answer this one.",
+    "answeredElsewhere": "Someone else answered this call.",
+    "answerFailed": "Couldn't answer the call. Please try again.",
+    "audioFailed": "The call's audio couldn't connect, so it was ended.",
+    "declineFailed": "Couldn't decline the call.",
+    "micDenied": "Allow microphone access in your browser to answer calls.",
+    "micUnavailable": "No microphone was found on this device.",
+    "notificationTitle": "Incoming WhatsApp call",
+    "notificationBody": "A customer is calling. Open the tab to answer.",
+    "connecting": "Connecting…",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "end": "End",
+    "ended": "Call ended",
+    "endedAfter": "Call ended · {duration}",
+    "bubble": {
+      "incoming": "Incoming voice call",
+      "outgoing": "Outgoing voice call",
+      "ringingIn": "Calling…",
+      "ringingOut": "Ringing…",
+      "onCall": "On call",
+      "missed": "Missed voice call",
+      "declined": "Declined voice call",
+      "rejected": "Call declined by customer",
+      "unanswered": "No answer",
+      "failed": "Call failed",
+      "answeredBy": "Answered by {name}",
+      "calledBy": "Called by {name}",
+      "declinedBy": "Declined by {name}"
+    },
+    "preview": {
+      "incoming": "Incoming voice call",
+      "outgoing": "Outgoing voice call",
+      "missed": "Missed voice call",
+      "declined": "Declined voice call",
+      "unanswered": "Outgoing voice call, not answered"
+    }
   }
 }

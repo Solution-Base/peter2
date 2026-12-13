@@ -7,6 +7,8 @@ import { Sidebar } from "@/components/layout/sidebar";
 import { Header } from "@/components/layout/header";
 import { OfflineBar } from "@/components/layout/offline-bar";
 import { PresenceHeartbeat } from "@/components/presence/presence-heartbeat";
+import { CallProvider } from "@/components/calls/call-provider";
+import { ActiveCallBar, IncomingCalls } from "@/components/calls/call-ui";
 
 // Auth-gated dashboard shell. Extracted from the layout so the layout
 // itself can stay a server component and export metadata (noindex) —
@@ -42,6 +44,7 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
   if (!user) return null;
 
   return (
+    <CallProvider>
     <div className="flex h-dvh overflow-hidden bg-background">
       {/* Reports this tab's online/away presence once we know a user is
           signed in. Headless — renders nothing. */}
@@ -51,10 +54,15 @@ function DashboardShellInner({ children }: { children: React.ReactNode }) {
         <Header onOpenSidebar={() => setSidebarOpen(true)} />
         {/* Mobile app only: no connection, or showing the saved copy. */}
         <OfflineBar />
+        {/* The WhatsApp call this tab is on, if any. */}
+        <ActiveCallBar />
         {/* Thinner horizontal padding on mobile so cards have room to breathe. */}
         <main className={`flex-1 overflow-y-auto p-4 sm:p-6 ${isBroadcastWizard ? "flex flex-col pb-0 sm:pb-0" : ""}`}>{children}</main>
       </div>
+      {/* Customers calling right now: Answer or Decline. */}
+      <IncomingCalls />
     </div>
+    </CallProvider>
   );
 }
 
