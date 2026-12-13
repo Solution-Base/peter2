@@ -1953,7 +1953,8 @@
       "fields": "Kolom & tag",
       "deals": "Deal & mata uang",
       "members": "Anggota tim",
-      "api": "Kunci API"
+      "api": "Kunci API",
+      "calls": "Panggilan"
     },
     "groups": {
       "account": "Akun",
@@ -2155,6 +2156,36 @@
       "reindex": "Indeks ulang",
       "reindexTooltip": "Meng-embed ulang semua dokumen (mis. setelah menambahkan kunci embeddings)",
       "loading": "Memuat…"
+    },
+    "calls": {
+      "title": "Panggilan WhatsApp",
+      "description": "Izinkan pelanggan menelepon nomor WhatsApp Anda dan jawab di Peter2, di situs web atau di aplikasi.",
+      "loading": "Memuat pengaturan panggilan",
+      "loadFailed": "Tidak dapat memuat pengaturan panggilan.",
+      "metaLoadFailed": "WhatsApp tidak mengembalikan pengaturan panggilan: {error}",
+      "retry": "Coba lagi",
+      "notConnected": "Hubungkan nomor WhatsApp di Pengaturan › WhatsApp untuk menyiapkan panggilan.",
+      "requirements": "Persyaratan dari Meta",
+      "cloudApi": "Nomor hanya dipakai dengan Cloud API",
+      "cloudApiOk": "Nomor ini tidak terpasang di aplikasi WhatsApp Business.",
+      "cloudApiCoexistence": "Nomor ini juga terpasang di aplikasi WhatsApp Business. Meta hanya mengizinkan panggilan pada nomor yang dipakai dengan Cloud API saja.",
+      "messagingLimit": "Batas pesan minimal 2.000 per hari",
+      "messagingLimit_ok": "Batas pesan nomor Anda sudah cukup.",
+      "messagingLimit_low": "Batas pesan nomor Anda di bawah 2.000 per hari. Meta menaikkannya seiring Anda mengirim lebih banyak pesan berkualitas baik.",
+      "messagingLimit_unknown": "WhatsApp tidak mengembalikan batas pesan Anda, jadi ini tidak dapat diperiksa.",
+      "webhook": "Webhook panggilan di aplikasi Meta Anda",
+      "webhookHelp": "Di aplikasi Meta Anda, buka WhatsApp › Configuration › Webhooks dan langganan kolom calls. Peter2 tidak dapat memeriksanya untuk Anda.",
+      "enabled": "Panggilan suara",
+      "enabledHelp": "Menampilkan tombol panggilan di chat pelanggan dengan bisnis Anda, dan berdering untuk semua yang dapat membalas di sini.",
+      "callbackRequests": "Permintaan panggilan balik",
+      "callbackRequestsHelp": "Setelah panggilan, WhatsApp menanyakan apakah Anda boleh menelepon balik penelepon.",
+      "sipEnabled": "SIP aktif untuk nomor ini, jadi panggilan masuk ke server SIP Anda, bukan ke Peter2.",
+      "restrictedIncoming": "Meta menjeda panggilan dari pelanggan ke nomor ini.",
+      "restrictedOutgoing": "Meta menjeda panggilan dari bisnis Anda ke pelanggan.",
+      "adminOnly": "Hanya admin workspace yang dapat mengubah pengaturan ini.",
+      "saving": "Menyimpan…",
+      "saved": "Pengaturan panggilan disimpan.",
+      "saveFailed": "Tidak dapat menyimpan pengaturan panggilan. Coba lagi."
     }
   },
   "LanguageToggle": {

@@ -1953,7 +1953,8 @@
       "fields": "필드 & 태그",
       "deals": "딜 & 통화",
       "members": "팀원",
-      "api": "API 키"
+      "api": "API 키",
+      "calls": "통화"
     },
     "groups": {
       "account": "계정",
@@ -2155,6 +2156,36 @@
       "reindex": "재색인",
       "reindexTooltip": "모든 문서를 다시 임베딩합니다 (예: 임베딩 키 추가 후)",
       "loading": "불러오는 중…"
+    },
+    "calls": {
+      "title": "WhatsApp 통화",
+      "description": "고객이 WhatsApp 번호로 전화하면 웹사이트나 앱의 Peter2에서 받을 수 있습니다.",
+      "loading": "통화 설정을 불러오는 중",
+      "loadFailed": "통화 설정을 불러올 수 없습니다.",
+      "metaLoadFailed": "WhatsApp에서 통화 설정을 받지 못했습니다: {error}",
+      "retry": "다시 시도",
+      "notConnected": "통화를 설정하려면 설정 › WhatsApp에서 WhatsApp 번호를 연결하세요.",
+      "requirements": "Meta 요구 사항",
+      "cloudApi": "Cloud API 전용 번호",
+      "cloudApiOk": "이 번호는 WhatsApp Business 앱에서 사용하지 않습니다.",
+      "cloudApiCoexistence": "이 번호는 WhatsApp Business 앱에서도 사용 중입니다. Meta는 Cloud API만 사용하는 번호에서만 통화를 허용합니다.",
+      "messagingLimit": "하루 2,000명 이상의 메시지 한도",
+      "messagingLimit_ok": "번호의 메시지 한도가 충분합니다.",
+      "messagingLimit_low": "번호의 메시지 한도가 하루 2,000명 미만입니다. 품질 좋은 메시지를 더 많이 보내면 Meta가 한도를 올립니다.",
+      "messagingLimit_unknown": "WhatsApp에서 메시지 한도를 받지 못해 확인할 수 없습니다.",
+      "webhook": "Meta 앱의 calls 웹훅",
+      "webhookHelp": "Meta 앱에서 WhatsApp › Configuration › Webhooks를 열고 calls 필드를 구독하세요. Peter2는 이 설정을 확인할 수 없습니다.",
+      "enabled": "음성 통화",
+      "enabledHelp": "고객의 비즈니스 채팅에 통화 버튼을 표시하고, 여기서 답장할 수 있는 모든 사람에게 벨이 울립니다.",
+      "callbackRequests": "다시 걸기 요청",
+      "callbackRequestsHelp": "통화 후 WhatsApp이 발신자에게 다시 전화해도 되는지 묻습니다.",
+      "sipEnabled": "이 번호에 SIP가 켜져 있어 통화가 Peter2 대신 SIP 서버로 연결됩니다.",
+      "restrictedIncoming": "Meta가 이 번호로 오는 고객 통화를 일시 중지했습니다.",
+      "restrictedOutgoing": "Meta가 비즈니스에서 고객에게 거는 통화를 일시 중지했습니다.",
+      "adminOnly": "워크스페이스 관리자만 이 설정을 변경할 수 있습니다.",
+      "saving": "저장 중…",
+      "saved": "통화 설정을 저장했습니다.",
+      "saveFailed": "통화 설정을 저장할 수 없습니다. 다시 시도하세요."
     }
   },
   "LanguageToggle": {

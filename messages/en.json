@@ -1953,7 +1953,8 @@
       "fields": "Fields & tags",
       "deals": "Deals & currency",
       "members": "Team members",
-      "api": "API keys"
+      "api": "API keys",
+      "calls": "Calls"
     },
     "groups": {
       "account": "Account",
@@ -2155,6 +2156,36 @@
       "reindex": "Reindex",
       "reindexTooltip": "Re-embed all documents (e.g. after adding an embeddings key)",
       "loading": "Loading…"
+    },
+    "calls": {
+      "title": "WhatsApp calls",
+      "description": "Let customers call your WhatsApp number and answer in Peter2, on the website or in the app.",
+      "loading": "Loading call settings",
+      "loadFailed": "Could not load the call settings.",
+      "metaLoadFailed": "WhatsApp didn't return the call settings: {error}",
+      "retry": "Try again",
+      "notConnected": "Connect a WhatsApp number in Settings › WhatsApp to set up calls.",
+      "requirements": "What Meta requires",
+      "cloudApi": "Number used with the Cloud API only",
+      "cloudApiOk": "This number isn't on the WhatsApp Business app.",
+      "cloudApiCoexistence": "This number is also on the WhatsApp Business app. Meta only allows calls on numbers used with the Cloud API alone.",
+      "messagingLimit": "Messaging limit of 2,000 a day or more",
+      "messagingLimit_ok": "Your number's messaging limit is high enough.",
+      "messagingLimit_low": "Your number's messaging limit is below 2,000 a day. Meta raises it as you send more messages with good quality.",
+      "messagingLimit_unknown": "WhatsApp didn't return your messaging limit, so this couldn't be checked.",
+      "webhook": "Calls webhook in your Meta app",
+      "webhookHelp": "In your Meta app, open WhatsApp › Configuration › Webhooks and subscribe to the calls field. Peter2 can't check this for you.",
+      "enabled": "Voice calls",
+      "enabledHelp": "Shows the call button in customers' chats with your business, and rings everyone who can reply here.",
+      "callbackRequests": "Call-back requests",
+      "callbackRequestsHelp": "After a call, WhatsApp asks the caller whether you may call them back.",
+      "sipEnabled": "SIP is turned on for this number, so calls go to your SIP server instead of Peter2.",
+      "restrictedIncoming": "Meta has paused calls from customers to this number.",
+      "restrictedOutgoing": "Meta has paused calls from your business to customers.",
+      "adminOnly": "Only workspace admins can change these settings.",
+      "saving": "Saving…",
+      "saved": "Call settings saved.",
+      "saveFailed": "Could not save the call settings. Try again."
     }
   },
   "LanguageToggle": {
