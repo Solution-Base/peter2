@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createLogger } from '@/lib/log'
-import { applyTerminate, recordInboundCall } from './store'
+import { applyTerminate, findCall, recordInboundCall, transitionCall, type CallRow } from './store'
 
 const log = createLogger('calls-webhook')
 
@@ -41,6 +41,29 @@ export interface CallsWebhookDeps {
     phone: string
     name: string
   }) => Promise<{ contactId: string; conversationId: string } | null>
+  /** For tests; waits between lookups of a call we just placed. */
+  sleep?: (ms: number) => Promise<void>
+}
+
+/**
+ * Meta can send a call's first webhook before its reply to our
+ * connect request reaches us and we store the call's id, so look a
+ * few times before giving up on a call we placed.
+ */
+const LOOKUP_DELAYS_MS = [0, 300, 700, 1_500]
+
+async function findPlacedCall(
+  deps: CallsWebhookDeps,
+  accountId: string,
+  waCallId: string
+): Promise<CallRow | null> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  for (const delay of LOOKUP_DELAYS_MS) {
+    if (delay) await sleep(delay)
+    const call = await findCall(deps.db, accountId, waCallId)
+    if (call) return call
+  }
+  return null
 }
 
 function toNumber(value: string | number | undefined): number | null {
@@ -73,6 +96,8 @@ export async function handleCallsWebhook(value: CallsWebhookValue, deps: CallsWe
     try {
       if (call.event === 'connect' && call.direction !== 'BUSINESS_INITIATED') {
         await handleIncoming(call, value, account, deps)
+      } else if (call.event === 'connect') {
+        await handleOutboundAnswer(call, account.accountId, deps)
       } else if (call.event === 'terminate') {
         await applyTerminate(deps.db, account.accountId, {
           waCallId: call.id,
@@ -89,6 +114,61 @@ export async function handleCallsWebhook(value: CallsWebhookValue, deps: CallsWe
         error: error instanceof Error ? error.message : String(error),
       })
     }
+  }
+
+  for (const status of value.statuses ?? []) {
+    if (status.type !== 'call') continue
+    try {
+      await handleOutboundStatus(status, account.accountId, deps)
+    } catch (error) {
+      log.error('call status failed', {
+        status: status.status,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+}
+
+/**
+ * Meta's SDP answer for a call we placed. The caller's browser or app
+ * is watching the row and connects its audio once this lands.
+ */
+async function handleOutboundAnswer(
+  call: NonNullable<CallsWebhookValue['calls']>[number],
+  accountId: string,
+  deps: CallsWebhookDeps
+) {
+  const sdp = call.session?.sdp
+  if (!sdp || call.session?.sdp_type !== 'answer') return
+  const row = await findPlacedCall(deps, accountId, call.id)
+  if (!row) {
+    log.warn('answer for an unknown call', { call: call.id })
+    return
+  }
+  await transitionCall(deps.db, row.id, ['ringing', 'connecting'], { answer_sdp: sdp })
+}
+
+/** RINGING, ACCEPTED or REJECTED for a call we placed. */
+async function handleOutboundStatus(
+  status: NonNullable<CallsWebhookValue['statuses']>[number],
+  accountId: string,
+  deps: CallsWebhookDeps
+) {
+  const state = status.status.toUpperCase()
+  if (state !== 'ACCEPTED' && state !== 'REJECTED') return
+  const row = await findPlacedCall(deps, accountId, status.id)
+  if (!row || row.direction !== 'outbound') return
+  const at = timestampIso(status.timestamp)
+  if (state === 'ACCEPTED') {
+    await transitionCall(deps.db, row.id, ['ringing', 'connecting'], {
+      status: 'active',
+      answered_at: at,
+    })
+  } else {
+    await transitionCall(deps.db, row.id, ['ringing', 'connecting'], {
+      status: 'rejected',
+      ended_at: at,
+    })
   }
 }
 

@@ -28,6 +28,7 @@ import {
 } from '@/lib/whatsapp/broadcast-message';
 import { createLogger } from '@/lib/log';
 import { handleCallsWebhook, type CallsWebhookValue } from '@/lib/calls/webhook';
+import { CALL_PERMISSION_REPLY_TEXT } from '@/lib/calls/preview';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 const log = createLogger('webhook');
@@ -87,9 +88,15 @@ interface WhatsAppMessage {
    * to advance the per-contact run.
    */
   interactive?: {
-    type: 'button_reply' | 'list_reply';
+    type: 'button_reply' | 'list_reply' | 'call_permission_reply';
     button_reply?: { id: string; title: string };
     list_reply?: { id: string; title: string; description?: string };
+    /** The customer's answer to a request to call them. */
+    call_permission_reply?: {
+      response?: 'accept' | 'reject';
+      is_permanent?: boolean;
+      expiration_timestamp?: number;
+    };
   };
   /** Present when the customer swipe-replies to one of our messages. */
   context?: { id: string };
@@ -1158,6 +1165,54 @@ async function handleMessageEchoes(value: SmbMessageEchoValue) {
   }
 }
 
+/**
+ * Records a customer's answer to a call request in their chat. Meta
+ * holds the permission itself; the chat only shows what they chose.
+ */
+async function storeCallPermissionReply(
+  message: WhatsAppMessage,
+  conversation: { id: string; unread_count?: number | null }
+) {
+  const db = supabaseAdmin();
+  const { data: existing } = await db
+    .from('messages')
+    .select('id')
+    .eq('conversation_id', conversation.id)
+    .eq('message_id', message.id)
+    .maybeSingle();
+  if (existing) return;
+
+  const accepted =
+    message.interactive?.call_permission_reply?.response === 'accept';
+  const text = accepted
+    ? CALL_PERMISSION_REPLY_TEXT.accepted
+    : CALL_PERMISSION_REPLY_TEXT.declined;
+  const at = new Date(parseInt(message.timestamp) * 1000).toISOString();
+  const { error } = await db.from('messages').insert({
+    conversation_id: conversation.id,
+    sender_type: 'customer',
+    content_type: 'interactive',
+    content_text: text,
+    message_id: message.id,
+    status: 'delivered',
+    created_at: at,
+  });
+  if (error) {
+    log.error('call permission reply not stored', { error: error.message });
+    return;
+  }
+  await db
+    .from('conversations')
+    .update({
+      last_message_text: text,
+      last_message_at: new Date().toISOString(),
+      unread_count: (conversation.unread_count || 0) + 1,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', conversation.id);
+  log.info('call permission reply', { conversation: conversation.id, accepted });
+}
+
 async function processMessage(
   message: WhatsAppMessage,
   contact: { profile: { name: string }; wa_id: string },
@@ -1234,6 +1289,17 @@ async function processMessage(
         contact_id: contactRecord.id,
       }
     );
+  }
+
+  // The customer answered a request to call them. Shown in the chat
+  // like any message, but it is about calls, so like calls it never
+  // starts automations, flows or AI replies.
+  if (
+    message.type === 'interactive' &&
+    message.interactive?.type === 'call_permission_reply'
+  ) {
+    await storeCallPermissionReply(message, conversation);
+    return;
   }
 
   // Parse message content based on type

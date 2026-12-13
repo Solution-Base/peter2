@@ -2271,7 +2271,33 @@
       "outgoing": "발신 음성 통화",
       "missed": "부재중 음성 통화",
       "declined": "거절한 음성 통화",
-      "unanswered": "발신 음성 통화, 응답 없음"
+      "unanswered": "발신 음성 통화, 응답 없음",
+      "permissionAllowed": "WhatsApp 통화 허용함",
+      "permissionDeclined": "WhatsApp 통화 허용 안 함"
+    },
+    "calling": "전화 거는 중…",
+    "callFailed": "전화를 걸지 못했습니다. 다시 시도해 주세요.",
+    "onAnotherCallShort": "이미 통화 중입니다.",
+    "button": {
+      "open": "WhatsApp으로 전화",
+      "onCall": "통화 중입니다",
+      "title": "{name}님에게 전화",
+      "checking": "통화 수신 허용 여부를 확인하는 중…",
+      "loadFailed": "이 고객의 통화 허용 여부를 확인하지 못했습니다.",
+      "retry": "다시 시도",
+      "allowed": "이 번호의 전화를 허용했습니다.",
+      "allowedUntil": "{date}까지 이 번호의 전화를 허용했습니다.",
+      "limitReached": "지금은 WhatsApp에서 이 고객에게 더 전화할 수 없습니다. 나중에 다시 시도하세요.",
+      "call": "전화",
+      "costNote": "직접 건 전화는 WhatsApp이 통화 시간과 국가에 따라 요금을 부과합니다.",
+      "notAllowed": "아직 통화를 허용하지 않았습니다. WhatsApp으로 요청을 보내고, 허용하면 전화할 수 있습니다.",
+      "requestLabel": "요청 메시지",
+      "requestDefault": "안녕하세요! WhatsApp으로 전화드려도 될까요?",
+      "ask": "통화 요청",
+      "requested": "요청을 보냈습니다. 답변은 채팅에 표시됩니다.",
+      "requestFailed": "요청을 보내지 못했습니다.",
+      "windowClosed": "아직 통화를 허용하지 않았고, 요청은 고객의 마지막 메시지 후 24시간 안에만 보낼 수 있습니다.",
+      "requestLimit": "이 고객에게 보낼 수 있는 WhatsApp 통화 요청 한도에 도달했습니다 (하루 1회, 주 2회)."
     }
   }
 }

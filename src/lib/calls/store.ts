@@ -265,3 +265,66 @@ export async function applyTerminate(
   if (updated?.status === 'missed') await markMissed(db, updated)
   return updated
 }
+
+/**
+ * Records a call an agent is placing, before Meta knows about it, so a
+ * webhook that beats Meta's own reply still finds the row. The real
+ * call id replaces the placeholder in confirmOutboundCall.
+ */
+export async function recordOutboundCall(
+  db: SupabaseClient,
+  args: {
+    accountId: string
+    conversationId: string
+    contactId: string | null
+    userId: string
+    offerSdp: string
+  }
+): Promise<CallRow> {
+  const { data, error } = await db
+    .from('calls')
+    .insert({
+      account_id: args.accountId,
+      conversation_id: args.conversationId,
+      contact_id: args.contactId,
+      wa_call_id: `pending:${crypto.randomUUID()}`,
+      direction: 'outbound',
+      status: 'ringing',
+      offer_sdp: args.offerSdp,
+      handled_by: args.userId,
+    })
+    .select('*')
+    .single()
+  if (error) throw new Error(`Could not record the call: ${error.message}`)
+  return data as CallRow
+}
+
+/** Stores Meta's id for a call we placed and adds it to the chat. */
+export async function confirmOutboundCall(
+  db: SupabaseClient,
+  call: CallRow,
+  waCallId: string
+): Promise<CallRow> {
+  const { data, error } = await db
+    .from('calls')
+    .update({ wa_call_id: waCallId, updated_at: new Date().toISOString() })
+    .eq('id', call.id)
+    .select('*')
+    .single()
+  if (error) throw new Error(`Could not save the call id: ${error.message}`)
+  const confirmed = data as CallRow
+  // Meta may already have ended it (a webhook that won the race).
+  return addCallMessage(db, confirmed, new Date().toISOString(), confirmed.handled_by)
+}
+
+/** Settles a call Meta never started, so nobody sees it ringing. */
+export async function failOutboundCall(
+  db: SupabaseClient,
+  call: CallRow,
+  error: string
+): Promise<void> {
+  await db
+    .from('calls')
+    .update({ status: 'failed', error, ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+    .eq('id', call.id)
+}

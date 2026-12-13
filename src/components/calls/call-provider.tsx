@@ -14,7 +14,14 @@ import { useTranslations } from 'next-intl';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
 import { useCan } from '@/hooks/use-can';
-import { answerOffer, MicrophoneError, waitForConnected, type AudioSession } from '@/lib/calls/webrtc';
+import {
+  answerOffer,
+  applyAnswer,
+  createOffer,
+  MicrophoneError,
+  waitForConnected,
+  type AudioSession,
+} from '@/lib/calls/webrtc';
 import { startRingtone, stopRingtone } from '@/lib/calls/ringtone';
 import type { Call } from '@/types';
 
@@ -31,14 +38,19 @@ export interface CallContact {
 }
 
 export interface ActiveCall {
-  callId: string;
+  /** Null for a call we're placing until Meta has taken it. */
+  callId: string | null;
+  direction: 'inbound' | 'outbound';
   conversationId: string | null;
   contact: CallContact | null;
-  phase: 'connecting' | 'active' | 'ended';
+  /** calling: we're ringing the customer. */
+  phase: 'calling' | 'connecting' | 'active' | 'ended';
   /** When audio started, for the timer. */
   startedAt: number | null;
   endedAt: number | null;
   muted: boolean;
+  /** How the call ended, when the server said. */
+  outcome?: Call['status'];
 }
 
 interface CallContextValue {
@@ -51,6 +63,8 @@ interface CallContextValue {
   active: ActiveCall | null;
   answer: (call: Call) => void;
   decline: (call: Call) => void;
+  /** Rings a customer. Resolves with an error message, or null once it's ringing. */
+  startCall: (target: { conversationId: string; contact: CallContact }) => Promise<string | null>;
   hangUp: () => void;
   toggleMute: () => void;
 }
@@ -110,18 +124,23 @@ export function CallProvider({ children }: { children: ReactNode }) {
     sessionRef.current = null;
   }, []);
 
-  const finishActive = useCallback(() => {
-    closeSession();
-    setActive((current) =>
-      current && current.phase !== 'ended' ? { ...current, phase: 'ended', endedAt: Date.now() } : current,
-    );
-  }, [closeSession]);
+  const finishActive = useCallback(
+    (outcome?: Call['status']) => {
+      closeSession();
+      setActive((current) =>
+        current && current.phase !== 'ended'
+          ? { ...current, phase: 'ended', endedAt: Date.now(), outcome }
+          : current
+      );
+    },
+    [closeSession]
+  );
 
   const upsert = useCallback(
     (call: Call) => {
       setCalls((prev) => ({ ...prev, [call.id]: call }));
       const current = activeRef.current;
-      if (current?.callId === call.id && TERMINAL.has(call.status)) finishActive();
+      if (current?.callId === call.id && TERMINAL.has(call.status)) finishActive(call.status);
     },
     [finishActive],
   );
@@ -276,6 +295,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           sessionRef.current = session;
           setActive({
             callId: call.id,
+            direction: 'inbound',
             conversationId: call.conversation_id,
             contact: call.contact_id ? contacts[call.contact_id] ?? null : null,
             phase: 'connecting',
@@ -336,11 +356,112 @@ export function CallProvider({ children }: { children: ReactNode }) {
     [setCardError, t],
   );
 
+  const micMessage = useCallback(
+    (error: unknown, fallback: string) =>
+      error instanceof MicrophoneError
+        ? error.reason === 'denied'
+          ? t('micDenied')
+          : t('micUnavailable')
+        : error instanceof Error && error.message
+          ? error.message
+          : fallback,
+    [t]
+  );
+
+  /** Set when someone hangs up before Meta has given the call an id. */
+  const cancelledRef = useRef(false);
+
+  const startCall = useCallback(
+    async (target: { conversationId: string; contact: CallContact }) => {
+      if (activeRef.current && activeRef.current.phase !== 'ended') {
+        return t('onAnotherCallShort');
+      }
+      cancelledRef.current = false;
+      let session: AudioSession;
+      let sdp: string;
+      try {
+        ({ session, sdp } = await createOffer());
+      } catch (error) {
+        return micMessage(error, t('callFailed'));
+      }
+      sessionRef.current = session;
+      setActive({
+        callId: null,
+        direction: 'outbound',
+        conversationId: target.conversationId,
+        contact: target.contact,
+        phase: 'calling',
+        startedAt: null,
+        endedAt: null,
+        muted: false,
+      });
+
+      const response = await fetch('/api/whatsapp/calls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ conversationId: target.conversationId, sdp }),
+      }).catch(() => null);
+      const data = await response?.json().catch(() => null);
+      if (!response?.ok || !data?.call?.id) {
+        closeSession();
+        setActive(null);
+        return data?.error || t('callFailed');
+      }
+      const callId = data.call.id as string;
+      if (cancelledRef.current) {
+        void postAction(callId, { action: 'end' });
+        return null;
+      }
+      setActive((current) =>
+        current && current.callId === null ? { ...current, callId } : current
+      );
+      session.pc.addEventListener('connectionstatechange', () => {
+        if (session.pc.connectionState === 'failed') {
+          void postAction(callId, { action: 'end' });
+          finishActive();
+        }
+      });
+      return null;
+    },
+    [closeSession, finishActive, micMessage, t]
+  );
+
+  // A call we placed: connect the audio once Meta sends its answer, and
+  // start the timer when the customer picks up.
+  const placed =
+    active?.direction === 'outbound' && active.callId
+      ? calls[active.callId]
+      : undefined;
+  useEffect(() => {
+    if (!placed) return;
+    const session = sessionRef.current;
+    if (placed.answer_sdp && session) {
+      applyAnswer(session, placed.answer_sdp).catch(() => {
+        void postAction(placed.id, { action: 'end' });
+        finishActive();
+      });
+    }
+    if (placed.status === 'active') {
+      setActive((current) =>
+        current?.callId === placed.id && current.phase === 'calling'
+          ? {
+              ...current,
+              phase: 'active',
+              startedAt: placed.answered_at
+                ? Math.min(Date.now(), new Date(placed.answered_at).getTime())
+                : Date.now(),
+            }
+          : current
+      );
+    }
+  }, [placed, finishActive]);
+
   const hangUp = useCallback(() => {
     const current = activeRef.current;
     if (!current || current.phase === 'ended') return;
     finishActive();
-    void postAction(current.callId, { action: 'end' });
+    if (current.callId) void postAction(current.callId, { action: 'end' });
+    else cancelledRef.current = true;
   }, [finishActive]);
 
   const toggleMute = useCallback(() => {
@@ -363,6 +484,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     active,
     answer,
     decline,
+    startCall,
     hangUp,
     toggleMute,
   };

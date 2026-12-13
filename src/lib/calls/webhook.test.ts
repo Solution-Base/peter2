@@ -1,25 +1,32 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { applyTerminate, recordInboundCall } from './store';
+import { applyTerminate, findCall, recordInboundCall, transitionCall, type CallRow } from './store';
 import { handleCallsWebhook, type CallsWebhookDeps } from './webhook';
 
 vi.mock('./store', () => ({
   applyTerminate: vi.fn(),
+  findCall: vi.fn(),
   recordInboundCall: vi.fn(),
+  transitionCall: vi.fn(),
 }));
 
 let deps: CallsWebhookDeps;
 
+const placed = { id: 'call-9', direction: 'outbound', status: 'ringing' } as CallRow;
+
 beforeEach(() => {
   vi.mocked(recordInboundCall).mockResolvedValue(null);
   vi.mocked(applyTerminate).mockResolvedValue(null);
+  vi.mocked(findCall).mockResolvedValue(placed);
+  vi.mocked(transitionCall).mockResolvedValue(null);
   deps = {
     db: {} as SupabaseClient,
     resolveAccount: vi.fn(async (id: string) =>
       id === 'phone-1' ? { accountId: 'acc-1', ownerUserId: 'owner-1' } : null
     ),
     resolveChat: vi.fn(async () => ({ contactId: 'contact-1', conversationId: 'conv-1' })),
+    sleep: async () => undefined,
   };
 });
 
@@ -109,4 +116,61 @@ it('keeps going after one event fails', async () => {
     deps
   );
   expect(recordInboundCall).toHaveBeenCalledTimes(2);
+});
+
+it("stores Meta's answer for a call we placed", async () => {
+  await handleCallsWebhook(
+    {
+      metadata: { phone_number_id: 'phone-1' },
+      calls: [
+        {
+          id: 'wacid.9',
+          to: '6281234',
+          event: 'connect',
+          direction: 'BUSINESS_INITIATED',
+          session: { sdp_type: 'answer', sdp: 'v=0 answer' },
+        },
+      ],
+    },
+    deps
+  );
+  expect(findCall).toHaveBeenCalledWith(deps.db, 'acc-1', 'wacid.9');
+  expect(transitionCall).toHaveBeenCalledWith(deps.db, 'call-9', ['ringing', 'connecting'], {
+    answer_sdp: 'v=0 answer',
+  });
+  expect(recordInboundCall).not.toHaveBeenCalled();
+});
+
+it('waits for a call we just placed before giving up', async () => {
+  vi.mocked(findCall).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  await handleCallsWebhook(
+    {
+      metadata: { phone_number_id: 'phone-1' },
+      statuses: [{ id: 'wacid.9', type: 'call', status: 'ACCEPTED', timestamp: '1796000000' }],
+    },
+    deps
+  );
+  expect(findCall).toHaveBeenCalledTimes(3);
+  expect(transitionCall).toHaveBeenCalledWith(deps.db, 'call-9', ['ringing', 'connecting'], {
+    status: 'active',
+    answered_at: new Date(1_796_000_000_000).toISOString(),
+  });
+});
+
+it('records a customer declining our call', async () => {
+  await handleCallsWebhook(
+    {
+      metadata: { phone_number_id: 'phone-1' },
+      statuses: [
+        { id: 'wacid.9', type: 'call', status: 'RINGING', timestamp: '1796000000' },
+        { id: 'wacid.9', type: 'call', status: 'REJECTED', timestamp: '1796000005' },
+      ],
+    },
+    deps
+  );
+  expect(transitionCall).toHaveBeenCalledTimes(1);
+  expect(transitionCall).toHaveBeenCalledWith(deps.db, 'call-9', ['ringing', 'connecting'], {
+    status: 'rejected',
+    ended_at: new Date(1_796_000_005_000).toISOString(),
+  });
 });

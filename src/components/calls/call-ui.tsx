@@ -125,7 +125,12 @@ function ActiveCallBarView({
       : null;
 
   let state: string;
-  if (ended) state = elapsed !== null ? t('endedAfter', { duration: formatCallDuration(elapsed) }) : t('ended');
+  if (ended && elapsed !== null) state = t('endedAfter', { duration: formatCallDuration(elapsed) });
+  else if (ended && active.outcome === 'rejected') state = t('bubble.rejected');
+  else if (ended && active.outcome === 'unanswered') state = t('bubble.unanswered');
+  else if (ended && active.outcome === 'failed') state = t('bubble.failed');
+  else if (ended) state = t('ended');
+  else if (active.phase === 'calling') state = t('calling');
   else if (active.phase === 'connecting') state = t('connecting');
   else state = formatCallDuration(elapsed ?? 0);
 

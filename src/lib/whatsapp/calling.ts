@@ -22,3 +22,13 @@ export interface CallingSettingsResponse {
   /** Meta's own error text when the settings couldn't be read. */
   loadError: string | null
 }
+
+/** GET /api/whatsapp/calls/permission */
+export interface CallPermissionResponse {
+  permission: 'none' | 'temporary' | 'permanent';
+  expiresAt: number | null;
+  canCall: boolean;
+  canRequest: boolean;
+  /** A free-form request needs the 24-hour window. */
+  windowOpen: boolean;
+}

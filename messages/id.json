@@ -2271,7 +2271,33 @@
       "outgoing": "Panggilan suara keluar",
       "missed": "Panggilan suara tak terjawab",
       "declined": "Panggilan suara ditolak",
-      "unanswered": "Panggilan suara keluar, tidak dijawab"
+      "unanswered": "Panggilan suara keluar, tidak dijawab",
+      "permissionAllowed": "Mengizinkan panggilan WhatsApp",
+      "permissionDeclined": "Tidak mengizinkan panggilan WhatsApp"
+    },
+    "calling": "Memanggil…",
+    "callFailed": "Gagal memulai panggilan. Silakan coba lagi.",
+    "onAnotherCallShort": "Anda sedang dalam panggilan.",
+    "button": {
+      "open": "Telepon lewat WhatsApp",
+      "onCall": "Anda sedang dalam panggilan",
+      "title": "Telepon {name}",
+      "checking": "Memeriksa apakah pelanggan menerima panggilan…",
+      "loadFailed": "Gagal memeriksa apakah pelanggan ini menerima panggilan.",
+      "retry": "Coba lagi",
+      "allowed": "Pelanggan mengizinkan panggilan dari nomor ini.",
+      "allowedUntil": "Pelanggan mengizinkan panggilan dari nomor ini sampai {date}.",
+      "limitReached": "WhatsApp belum mengizinkan panggilan lagi ke pelanggan ini. Coba lagi nanti.",
+      "call": "Telepon",
+      "costNote": "WhatsApp mengenakan biaya untuk panggilan yang Anda mulai, berdasarkan durasi dan negara.",
+      "notAllowed": "Pelanggan belum mengizinkan panggilan. Kirim permintaan lewat WhatsApp; Anda bisa menelepon setelah diizinkan.",
+      "requestLabel": "Pesan permintaan",
+      "requestDefault": "Halo! Bolehkah kami menelepon Anda lewat WhatsApp?",
+      "ask": "Minta izin telepon",
+      "requested": "Permintaan terkirim. Jawabannya akan muncul di chat.",
+      "requestFailed": "Gagal mengirim permintaan.",
+      "windowClosed": "Pelanggan belum mengizinkan panggilan, dan permintaan hanya bisa dikirim dalam 24 jam sejak pesan terakhirnya.",
+      "requestLimit": "Batas permintaan panggilan WhatsApp ke pelanggan ini sudah tercapai (1 per hari, 2 per minggu)."
     }
   }
 }

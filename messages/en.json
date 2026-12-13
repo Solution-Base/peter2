@@ -2271,7 +2271,33 @@
       "outgoing": "Outgoing voice call",
       "missed": "Missed voice call",
       "declined": "Declined voice call",
-      "unanswered": "Outgoing voice call, not answered"
+      "unanswered": "Outgoing voice call, not answered",
+      "permissionAllowed": "Allowed WhatsApp calls",
+      "permissionDeclined": "Didn't allow WhatsApp calls"
+    },
+    "calling": "Calling…",
+    "callFailed": "Couldn't start the call. Please try again.",
+    "onAnotherCallShort": "You're already on a call.",
+    "button": {
+      "open": "Call on WhatsApp",
+      "onCall": "You're on a call",
+      "title": "Call {name}",
+      "checking": "Checking whether they accept calls…",
+      "loadFailed": "Couldn't check whether this customer accepts calls.",
+      "retry": "Try again",
+      "allowed": "They allow calls from this number.",
+      "allowedUntil": "They allow calls from this number until {date}.",
+      "limitReached": "WhatsApp isn't allowing more calls to this customer right now. Try again later.",
+      "call": "Call",
+      "costNote": "WhatsApp charges for calls you start, by length and country.",
+      "notAllowed": "They haven't allowed calls yet. Send them a request in WhatsApp; you can call once they allow it.",
+      "requestLabel": "Request message",
+      "requestDefault": "Hi! Is it OK if we call you on WhatsApp?",
+      "ask": "Ask to call",
+      "requested": "Request sent. Their answer will show in the chat.",
+      "requestFailed": "Couldn't send the request.",
+      "windowClosed": "They haven't allowed calls yet, and you can only ask within 24 hours of their last message.",
+      "requestLimit": "You've reached WhatsApp's limit on call requests to this customer (1 a day, 2 a week)."
     }
   }
 }

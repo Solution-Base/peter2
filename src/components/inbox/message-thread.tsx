@@ -60,6 +60,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { MessageBubble } from './message-bubble';
 import { MessageActions } from './message-actions';
+import { CallButton } from '@/components/calls/call-button';
 import {
   MessageComposer,
   CHAT_MEDIA_BUCKET,
@@ -1042,6 +1043,15 @@ export function MessageThread({
             spill past the edge. The name is the thing that should give
             way — it truncates cleanly, these don't. */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {/* WhatsApp voice call with this customer. */}
+          {canAct && (
+            <CallButton
+              conversationId={conversation.id}
+              name={displayName}
+              phone={contact.phone}
+            />
+          )}
+
           {/* Contact-panel toggle — desktop only. The contact sidebar
               eats a chunk of horizontal width that crowds the thread on
               smaller laptops; this lets agents reclaim it when they just

@@ -116,3 +116,24 @@ export function waitForConnected(pc: RTCPeerConnection, timeoutMs: number): Prom
     pc.addEventListener('connectionstatechange', check)
   })
 }
+
+/** Prepares our offer for calling a customer. Asks for the microphone first. */
+export async function createOffer(): Promise<{ session: AudioSession; sdp: string }> {
+  const session = await openSession()
+  try {
+    await session.pc.setLocalDescription(await session.pc.createOffer({ offerToReceiveAudio: true }))
+    await waitForIceGathering(session.pc)
+    const sdp = session.pc.localDescription?.sdp
+    if (!sdp) throw new Error('Could not prepare the call audio')
+    return { session, sdp }
+  } catch (error) {
+    session.close()
+    throw error
+  }
+}
+
+/** Applies Meta's answer to the offer we sent when placing a call. */
+export async function applyAnswer(session: AudioSession, answerSdp: string): Promise<void> {
+  if (session.pc.signalingState !== 'have-local-offer') return
+  await session.pc.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+}

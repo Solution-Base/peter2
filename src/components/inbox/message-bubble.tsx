@@ -20,6 +20,7 @@ import {
   PhoneOutgoing,
 } from 'lucide-react';
 import { formatCallDuration } from '@/lib/calls/format';
+import { callPreviewKey } from '@/lib/calls/preview';
 import { format } from 'date-fns';
 import { ReplyQuote } from './reply-quote';
 import { FormattedText } from './formatted-text';
@@ -356,6 +357,12 @@ function MessageContent({
    */
   trailing?: ReactNode;
 }) {
+  // A customer's answer to a call request is stored in English.
+  const tCalls = useTranslations('Calls.preview');
+  const callKey =
+    message.content_type === 'interactive'
+      ? callPreviewKey(message.content_text)
+      : null;
   switch (message.content_type) {
     case 'call':
       return <CallContent message={message} />;
@@ -492,7 +499,11 @@ function MessageContent({
             </span>
             <p className="text-sm wrap-anywhere whitespace-pre-wrap">
               <FormattedText
-                text={message.content_text || t('interactiveReply')}
+                text={
+                  callKey
+                    ? tCalls(callKey)
+                    : message.content_text || t('interactiveReply')
+                }
               />
               {trailing}
             </p>
