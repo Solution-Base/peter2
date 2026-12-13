@@ -11,7 +11,9 @@ it('formats call lengths', () => {
 
 it('maps stored call previews to translation keys', () => {
   expect(callPreviewKey('Missed voice call')).toBe('missed');
-  expect(callPreviewKey('Outgoing voice call, not answered')).toBe('unanswered');
+  expect(callPreviewKey('Outgoing voice call, not answered')).toBe(
+    'unanswered'
+  );
   expect(callPreviewKey('Missed voice call?')).toBeNull();
   expect(callPreviewKey(null)).toBeNull();
 });

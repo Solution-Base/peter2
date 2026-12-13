@@ -3,7 +3,10 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { getCurrentAccount, requireRole } from '@/lib/auth/account';
 import { __resetRateLimitForTests } from '@/lib/rate-limit';
 import { getMessagingLimit } from '@/lib/whatsapp/meta-api';
-import { getCallingSettings, updateCallingSettings } from '@/lib/whatsapp/calling-api';
+import {
+  getCallingSettings,
+  updateCallingSettings,
+} from '@/lib/whatsapp/calling-api';
 import { GET, PATCH } from './route';
 
 vi.mock('@/lib/auth/account', async (importOriginal) => ({
@@ -30,9 +33,16 @@ const settings = {
 beforeEach(() => {
   vi.clearAllMocks();
   __resetRateLimitForTests();
-  config = { phone_number_id: 'phone-1', access_token: 'enc', connection_type: 'manual' };
+  config = {
+    phone_number_id: 'phone-1',
+    access_token: 'enc',
+    connection_type: 'manual',
+  };
   vi.mocked(getMessagingLimit).mockResolvedValue({ tier: 'TIER_10K' });
-  vi.mocked(getCallingSettings).mockResolvedValue({ ...settings, restrictions: [] });
+  vi.mocked(getCallingSettings).mockResolvedValue({
+    ...settings,
+    restrictions: [],
+  });
   vi.mocked(updateCallingSettings).mockResolvedValue();
   const context = {
     accountId: 'account-1',
@@ -56,11 +66,13 @@ beforeEach(() => {
 });
 
 function patch(body: unknown) {
-  return PATCH(new Request('http://localhost/api/whatsapp/calling/settings', {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  }));
+  return PATCH(
+    new Request('http://localhost/api/whatsapp/calling/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  );
 }
 
 it('reports the requirements and the saved settings', async () => {
@@ -82,8 +94,10 @@ it('flags a coexistence number and a low messaging limit', async () => {
   expect(body.messagingLimit).toBe('low');
 });
 
-it('shows Meta\'s error when the settings cannot be read', async () => {
-  vi.mocked(getCallingSettings).mockRejectedValue(new Error('(#100) Not allowed'));
+it("shows Meta's error when the settings cannot be read", async () => {
+  vi.mocked(getCallingSettings).mockRejectedValue(
+    new Error('(#100) Not allowed')
+  );
   const body = await (await GET()).json();
   expect(body.settings).toBeNull();
   expect(body.loadError).toBe('(#100) Not allowed');
@@ -108,13 +122,18 @@ it('saves only the switch that changed, as an admin', async () => {
   });
 });
 
-it.each([{}, { enabled: 'yes' }, { callbackRequests: 1 }])('rejects %j', async (body) => {
-  expect((await patch(body)).status).toBe(400);
-  expect(updateCallingSettings).not.toHaveBeenCalled();
-});
+it.each([{}, { enabled: 'yes' }, { callbackRequests: 1 }])(
+  'rejects %j',
+  async (body) => {
+    expect((await patch(body)).status).toBe(400);
+    expect(updateCallingSettings).not.toHaveBeenCalled();
+  }
+);
 
-it('passes Meta\'s refusal back', async () => {
-  vi.mocked(updateCallingSettings).mockRejectedValue(new Error('Messaging limit too low'));
+it("passes Meta's refusal back", async () => {
+  vi.mocked(updateCallingSettings).mockRejectedValue(
+    new Error('Messaging limit too low')
+  );
   const response = await patch({ enabled: true });
   expect(response.status).toBe(502);
   expect(await response.json()).toEqual({ error: 'Messaging limit too low' });

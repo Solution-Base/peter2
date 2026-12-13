@@ -1,5 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
-import { decrypt } from '@/lib/whatsapp/encryption'
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { decrypt } from '@/lib/whatsapp/encryption';
 
 /** The account's WhatsApp number and token, for calling Meta. */
 export async function loadPhoneConfig(
@@ -10,8 +10,11 @@ export async function loadPhoneConfig(
     .from('whatsapp_config')
     .select('phone_number_id, access_token')
     .eq('account_id', accountId)
-    .maybeSingle()
-  if (error) throw error
-  if (!data) return null
-  return { phoneNumberId: data.phone_number_id as string, accessToken: decrypt(data.access_token) }
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return null;
+  return {
+    phoneNumberId: data.phone_number_id as string,
+    accessToken: decrypt(data.access_token),
+  };
 }

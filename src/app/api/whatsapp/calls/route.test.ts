@@ -13,9 +13,14 @@ vi.mock('@/lib/auth/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/account')>()),
   requireRole: vi.fn(),
 }));
-vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: () => db.client }));
+vi.mock('@/lib/automations/admin-client', () => ({
+  supabaseAdmin: () => db.client,
+}));
 vi.mock('@/lib/calls/config', () => ({
-  loadPhoneConfig: async () => ({ phoneNumberId: 'phone-1', accessToken: 'token' }),
+  loadPhoneConfig: async () => ({
+    phoneNumberId: 'phone-1',
+    accessToken: 'token',
+  }),
 }));
 vi.mock('@/lib/calls/target', () => ({ loadCallTarget: vi.fn() }));
 vi.mock('@/lib/whatsapp/calling-api', () => ({ startCall: vi.fn() }));
@@ -77,18 +82,26 @@ it('rings the customer and puts the call in the chat', async () => {
 });
 
 it("settles the call when Meta won't start it", async () => {
-  vi.mocked(startCall).mockRejectedValueOnce(new Error('(#138006) No approved call permission'));
+  vi.mocked(startCall).mockRejectedValueOnce(
+    new Error('(#138006) No approved call permission')
+  );
   const response = await post({ conversationId: 'conv-1', sdp: 'v=0 offer' });
   expect(response.status).toBe(502);
-  expect(await response.json()).toEqual({ error: '(#138006) No approved call permission' });
+  expect(await response.json()).toEqual({
+    error: '(#138006) No approved call permission',
+  });
   expect(db.tables.calls[0]).toMatchObject({ status: 'failed' });
   expect(db.tables.messages).toHaveLength(0);
 });
 
 it('checks the request', async () => {
   expect((await post({ sdp: 'v=0 offer' })).status).toBe(400);
-  expect((await post({ conversationId: 'conv-1', sdp: 'nope' })).status).toBe(400);
+  expect((await post({ conversationId: 'conv-1', sdp: 'nope' })).status).toBe(
+    400
+  );
   vi.mocked(loadCallTarget).mockResolvedValueOnce(null);
-  expect((await post({ conversationId: 'other', sdp: 'v=0 offer' })).status).toBe(404);
+  expect(
+    (await post({ conversationId: 'other', sdp: 'v=0 offer' })).status
+  ).toBe(404);
   expect(startCall).not.toHaveBeenCalled();
 });

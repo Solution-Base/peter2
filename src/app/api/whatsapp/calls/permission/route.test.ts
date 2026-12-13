@@ -4,7 +4,10 @@ import { requireRole } from '@/lib/auth/account';
 import { __resetRateLimitForTests } from '@/lib/rate-limit';
 import { createFakeDb, type FakeDb } from '@/lib/calls/fake-db';
 import { loadCallTarget } from '@/lib/calls/target';
-import { getCallPermission, sendCallPermissionRequest } from '@/lib/whatsapp/calling-api';
+import {
+  getCallPermission,
+  sendCallPermissionRequest,
+} from '@/lib/whatsapp/calling-api';
 import { GET, POST } from './route';
 
 let db: FakeDb;
@@ -13,9 +16,14 @@ vi.mock('@/lib/auth/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/account')>()),
   requireRole: vi.fn(),
 }));
-vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: () => db.client }));
+vi.mock('@/lib/automations/admin-client', () => ({
+  supabaseAdmin: () => db.client,
+}));
 vi.mock('@/lib/calls/config', () => ({
-  loadPhoneConfig: async () => ({ phoneNumberId: 'phone-1', accessToken: 'token' }),
+  loadPhoneConfig: async () => ({
+    phoneNumberId: 'phone-1',
+    accessToken: 'token',
+  }),
 }));
 vi.mock('@/lib/calls/target', () => ({ loadCallTarget: vi.fn() }));
 vi.mock('@/lib/whatsapp/calling-api', () => ({
@@ -44,7 +52,9 @@ beforeEach(() => {
     canCall: false,
     canRequest: true,
   });
-  vi.mocked(sendCallPermissionRequest).mockResolvedValue({ messageId: 'wamid.req' });
+  vi.mocked(sendCallPermissionRequest).mockResolvedValue({
+    messageId: 'wamid.req',
+  });
 });
 
 function ask(body: unknown) {
@@ -57,9 +67,11 @@ function ask(body: unknown) {
   );
 }
 
-it("reports whether the customer can be called, and the window", async () => {
+it('reports whether the customer can be called, and the window', async () => {
   const response = await GET(
-    new Request('http://localhost/api/whatsapp/calls/permission?conversationId=conv-1')
+    new Request(
+      'http://localhost/api/whatsapp/calls/permission?conversationId=conv-1'
+    )
   );
   expect(await response.json()).toEqual({
     permission: 'none',
@@ -75,8 +87,11 @@ it("reports whether the customer can be called, and the window", async () => {
   });
 });
 
-it('sends the request in the agent\'s words and shows it in the chat', async () => {
-  const response = await ask({ conversationId: 'conv-1', text: '  May we call you?  ' });
+it("sends the request in the agent's words and shows it in the chat", async () => {
+  const response = await ask({
+    conversationId: 'conv-1',
+    text: '  May we call you?  ',
+  });
   expect(response.status).toBe(201);
   expect(sendCallPermissionRequest).toHaveBeenCalledWith({
     phoneNumberId: 'phone-1',
@@ -101,7 +116,11 @@ it("doesn't ask outside the 24-hour window or without words", async () => {
     phone: '6281234',
     windowOpen: false,
   });
-  expect((await ask({ conversationId: 'conv-1', text: 'May we call?' })).status).toBe(409);
-  expect((await ask({ conversationId: 'conv-1', text: '   ' })).status).toBe(400);
+  expect(
+    (await ask({ conversationId: 'conv-1', text: 'May we call?' })).status
+  ).toBe(409);
+  expect((await ask({ conversationId: 'conv-1', text: '   ' })).status).toBe(
+    400
+  );
   expect(sendCallPermissionRequest).not.toHaveBeenCalled();
 });

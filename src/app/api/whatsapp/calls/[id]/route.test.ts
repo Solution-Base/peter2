@@ -12,9 +12,14 @@ vi.mock('@/lib/auth/account', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/auth/account')>()),
   requireRole: vi.fn(),
 }));
-vi.mock('@/lib/automations/admin-client', () => ({ supabaseAdmin: () => db.client }));
+vi.mock('@/lib/automations/admin-client', () => ({
+  supabaseAdmin: () => db.client,
+}));
 vi.mock('@/lib/calls/config', () => ({
-  loadPhoneConfig: async () => ({ phoneNumberId: 'phone-1', accessToken: 'token' }),
+  loadPhoneConfig: async () => ({
+    phoneNumberId: 'phone-1',
+    accessToken: 'token',
+  }),
 }));
 vi.mock('@/lib/whatsapp/calling-api', () => ({ sendCallAction: vi.fn() }));
 
@@ -98,15 +103,26 @@ it('refuses an answer that is not an SDP', async () => {
 });
 
 it('marks the call failed when Meta refuses the pre-accept', async () => {
-  vi.mocked(sendCallAction).mockRejectedValueOnce(new Error('(#138000) Call not found'));
+  vi.mocked(sendCallAction).mockRejectedValueOnce(
+    new Error('(#138000) Call not found')
+  );
   const response = await post({ action: 'answer', sdp: 'v=0 answer' });
   expect(response.status).toBe(502);
-  expect(db.tables.calls[0]).toMatchObject({ status: 'failed', error: '(#138000) Call not found' });
+  expect(db.tables.calls[0]).toMatchObject({
+    status: 'failed',
+    error: '(#138000) Call not found',
+  });
 });
 
 it('accepts with the stored answer once audio is up', async () => {
   db = createFakeDb({
-    calls: [call({ status: 'connecting', handled_by: 'user-1', answer_sdp: 'v=0 answer' })],
+    calls: [
+      call({
+        status: 'connecting',
+        handled_by: 'user-1',
+        answer_sdp: 'v=0 answer',
+      }),
+    ],
   });
   const response = await post({ action: 'accept' });
   expect(response.status).toBe(200);
@@ -119,7 +135,13 @@ it('accepts with the stored answer once audio is up', async () => {
 
 it('only lets the person who answered accept', async () => {
   db = createFakeDb({
-    calls: [call({ status: 'connecting', handled_by: 'user-2', answer_sdp: 'v=0 answer' })],
+    calls: [
+      call({
+        status: 'connecting',
+        handled_by: 'user-2',
+        answer_sdp: 'v=0 answer',
+      }),
+    ],
   });
   expect((await post({ action: 'accept' })).status).toBe(409);
   expect(sendCallAction).not.toHaveBeenCalled();
@@ -128,20 +150,31 @@ it('only lets the person who answered accept', async () => {
 it('declines a ringing call', async () => {
   const response = await post({ action: 'decline' });
   expect(response.status).toBe(200);
-  expect(db.tables.calls[0]).toMatchObject({ status: 'declined', handled_by: 'user-1' });
-  expect(sendCallAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'reject' }));
+  expect(db.tables.calls[0]).toMatchObject({
+    status: 'declined',
+    handled_by: 'user-1',
+  });
+  expect(sendCallAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'reject' })
+  );
 });
 
 it('ends an active call', async () => {
-  db = createFakeDb({ calls: [call({ status: 'active', handled_by: 'user-1' })] });
+  db = createFakeDb({
+    calls: [call({ status: 'active', handled_by: 'user-1' })],
+  });
   const response = await post({ action: 'end' });
   expect(response.status).toBe(200);
-  expect(sendCallAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'terminate' }));
+  expect(sendCallAction).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'terminate' })
+  );
   expect(db.tables.calls[0].status).toBe('ended');
 });
 
 it("doesn't let a replier end someone else's call", async () => {
-  db = createFakeDb({ calls: [call({ status: 'active', handled_by: 'user-2' })] });
+  db = createFakeDb({
+    calls: [call({ status: 'active', handled_by: 'user-2' })],
+  });
   expect((await post({ action: 'end' })).status).toBe(403);
   expect(sendCallAction).not.toHaveBeenCalled();
 });

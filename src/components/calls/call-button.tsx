@@ -6,7 +6,11 @@ import { toast } from 'sonner';
 import { Loader2, Phone, PhoneForwarded, RotateCw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover';
 import { Textarea } from '@/components/ui/textarea';
 import type { CallPermissionResponse } from '@/lib/whatsapp/calling';
 
@@ -69,7 +73,10 @@ export function CallButton({
   const call = async () => {
     if (!calls) return;
     setBusy(true);
-    const error = await calls.startCall({ conversationId, contact: { name, phone } });
+    const error = await calls.startCall({
+      conversationId,
+      contact: { name, phone },
+    });
     setBusy(false);
     if (error) toast.error(error);
     else setOpen(false);
@@ -118,7 +125,12 @@ export function CallButton({
             <p role="alert" className="text-destructive text-sm">
               {state.message}
             </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void load()}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void load()}
+            >
               <RotateCw aria-hidden="true" />
               {t('retry')}
             </Button>
@@ -165,18 +177,31 @@ function PermissionBody({
   if (permission.permission !== 'none') {
     const until =
       permission.permission === 'temporary' && permission.expiresAt
-        ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(
-            new Date(permission.expiresAt * 1000)
-          )
+        ? new Intl.DateTimeFormat(locale, {
+            dateStyle: 'medium',
+            timeStyle: 'short',
+          }).format(new Date(permission.expiresAt * 1000))
         : null;
     return (
       <>
         <p className="text-muted-foreground text-sm">
           {until ? t('allowedUntil', { date: until }) : t('allowed')}
         </p>
-        {!permission.canCall && <p className="text-sm text-amber-700 dark:text-amber-300">{t('limitReached')}</p>}
-        <Button type="button" disabled={busy || !permission.canCall} onClick={onCall}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Phone aria-hidden="true" />}
+        {!permission.canCall && (
+          <p className="text-sm text-amber-700 dark:text-amber-300">
+            {t('limitReached')}
+          </p>
+        )}
+        <Button
+          type="button"
+          disabled={busy || !permission.canCall}
+          onClick={onCall}
+        >
+          {busy ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Phone aria-hidden="true" />
+          )}
           {t('call')}
         </Button>
         <p className="text-muted-foreground text-xs">{t('costNote')}</p>
@@ -203,8 +228,17 @@ function PermissionBody({
         rows={3}
         onChange={(event) => onTextChange(event.target.value)}
       />
-      <Button type="button" variant="outline" disabled={busy || !text.trim()} onClick={onAsk}>
-        {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <PhoneForwarded aria-hidden="true" />}
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy || !text.trim()}
+        onClick={onAsk}
+      >
+        {busy ? (
+          <Loader2 className="animate-spin" aria-hidden="true" />
+        ) : (
+          <PhoneForwarded aria-hidden="true" />
+        )}
         {t('ask')}
       </Button>
     </>

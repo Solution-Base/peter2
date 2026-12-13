@@ -2,7 +2,14 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Loader2, Mic, MicOff, Phone, PhoneIncoming, PhoneOff } from 'lucide-react';
+import {
+  Loader2,
+  Mic,
+  MicOff,
+  Phone,
+  PhoneIncoming,
+  PhoneOff,
+} from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { formatCallDuration } from '@/lib/calls/format';
@@ -10,7 +17,10 @@ import type { Call } from '@/types';
 
 import { useCalls, type ActiveCall, type CallContact } from './call-provider';
 
-function contactLabel(contact: CallContact | null | undefined, fallback: string) {
+function contactLabel(
+  contact: CallContact | null | undefined,
+  fallback: string
+) {
   return contact?.name || contact?.phone || fallback;
 }
 
@@ -47,7 +57,7 @@ function IncomingCallCard({ call }: { call: Call }) {
       role="alertdialog"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className="pointer-events-auto rounded-xl border bg-popover p-4 text-popover-foreground shadow-lg"
+      className="bg-popover text-popover-foreground pointer-events-auto rounded-xl border p-4 shadow-lg"
     >
       <div className="flex items-center gap-3">
         <span className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
@@ -58,21 +68,30 @@ function IncomingCallCard({ call }: { call: Call }) {
           <p id={titleId} className="truncate font-medium">
             {name}
           </p>
-          <p id={descId} className="truncate text-sm text-muted-foreground">
-            {contact && contact.name !== contact.phone ? `${t('incoming')} · ${contact.phone}` : t('incoming')}
+          <p id={descId} className="text-muted-foreground truncate text-sm">
+            {contact && contact.name !== contact.phone
+              ? `${t('incoming')} · ${contact.phone}`
+              : t('incoming')}
           </p>
         </div>
       </div>
       {error && (
-        <p role="alert" className="mt-3 text-sm text-destructive">
+        <p role="alert" className="text-destructive mt-3 text-sm">
           {error}
         </p>
       )}
       {onAnotherCall && !error && (
-        <p className="mt-3 text-sm text-muted-foreground">{t('onAnotherCall')}</p>
+        <p className="text-muted-foreground mt-3 text-sm">
+          {t('onAnotherCall')}
+        </p>
       )}
       <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => calls.decline(call)}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => calls.decline(call)}
+        >
           <PhoneOff aria-hidden="true" />
           {t('decline')}
         </Button>
@@ -82,7 +101,11 @@ function IncomingCallCard({ call }: { call: Call }) {
           onClick={() => calls.answer(call)}
           className="bg-emerald-600 text-white hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
         >
-          {busy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Phone aria-hidden="true" />}
+          {busy ? (
+            <Loader2 className="animate-spin" aria-hidden="true" />
+          ) : (
+            <Phone aria-hidden="true" />
+          )}
           {busy ? t('answering') : t('answer')}
         </Button>
       </div>
@@ -121,13 +144,18 @@ function ActiveCallBarView({
   const ended = active.phase === 'ended';
   const elapsed =
     active.startedAt !== null
-      ? Math.max(0, Math.floor(((active.endedAt ?? now) - active.startedAt) / 1000))
+      ? Math.max(
+          0,
+          Math.floor(((active.endedAt ?? now) - active.startedAt) / 1000)
+        )
       : null;
 
   let state: string;
-  if (ended && elapsed !== null) state = t('endedAfter', { duration: formatCallDuration(elapsed) });
+  if (ended && elapsed !== null)
+    state = t('endedAfter', { duration: formatCallDuration(elapsed) });
   else if (ended && active.outcome === 'rejected') state = t('bubble.rejected');
-  else if (ended && active.outcome === 'unanswered') state = t('bubble.unanswered');
+  else if (ended && active.outcome === 'unanswered')
+    state = t('bubble.unanswered');
   else if (ended && active.outcome === 'failed') state = t('bubble.failed');
   else if (ended) state = t('ended');
   else if (active.phase === 'calling') state = t('calling');
@@ -149,7 +177,10 @@ function ActiveCallBarView({
       />
       <p className="min-w-0 flex-1 truncate">
         {active.conversationId ? (
-          <Link href={`/inbox?c=${active.conversationId}`} className="font-medium underline-offset-4 hover:underline">
+          <Link
+            href={`/inbox?c=${active.conversationId}`}
+            className="font-medium underline-offset-4 hover:underline"
+          >
             {name}
           </Link>
         ) : (
@@ -167,10 +198,19 @@ function ActiveCallBarView({
             disabled={active.phase !== 'active'}
             onClick={onToggleMute}
           >
-            {active.muted ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+            {active.muted ? (
+              <MicOff aria-hidden="true" />
+            ) : (
+              <Mic aria-hidden="true" />
+            )}
             {active.muted ? t('unmute') : t('mute')}
           </Button>
-          <Button type="button" size="sm" variant="destructive" onClick={onHangUp}>
+          <Button
+            type="button"
+            size="sm"
+            variant="destructive"
+            onClick={onHangUp}
+          >
             <PhoneOff aria-hidden="true" />
             {t('end')}
           </Button>

@@ -29,15 +29,24 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     let payload: Row | null = null;
     const filters: Array<(row: Row) => boolean> = [];
 
-    const run = (): { data: Row[] | null; error: { code?: string; message: string } | null } => {
+    const run = (): {
+      data: Row[] | null;
+      error: { code?: string; message: string } | null;
+    } => {
       const rows = tables[table];
       if (op === 'insert') {
         const row: Row = { id: `${table}-${nextId++}`, ...payload };
         if (
           table === 'calls' &&
-          rows.some((r) => r.account_id === row.account_id && r.wa_call_id === row.wa_call_id)
+          rows.some(
+            (r) =>
+              r.account_id === row.account_id && r.wa_call_id === row.wa_call_id
+          )
         ) {
-          return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          return {
+            data: null,
+            error: { code: '23505', message: 'duplicate key' },
+          };
         }
         rows.push(row);
         return { data: [structuredClone(row)], error: null };
@@ -80,11 +89,14 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
       single: async () => {
         const { data, error } = run();
         if (error) return { data: null, error };
-        if (!data || data.length !== 1) return { data: null, error: { message: 'not exactly one row' } };
+        if (!data || data.length !== 1)
+          return { data: null, error: { message: 'not exactly one row' } };
         return { data: data[0], error: null };
       },
-      then: (resolve: (value: unknown) => unknown, reject?: (reason: unknown) => unknown) =>
-        Promise.resolve(run()).then(resolve, reject),
+      then: (
+        resolve: (value: unknown) => unknown,
+        reject?: (reason: unknown) => unknown
+      ) => Promise.resolve(run()).then(resolve, reject),
     };
     return query;
   }

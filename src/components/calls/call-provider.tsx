@@ -30,7 +30,14 @@ const RING_WINDOW_MS = 75_000;
 const CONNECT_TIMEOUT_MS = 15_000;
 const ENDED_NOTICE_MS = 4_000;
 
-const TERMINAL = new Set(['ended', 'missed', 'declined', 'rejected', 'unanswered', 'failed']);
+const TERMINAL = new Set([
+  'ended',
+  'missed',
+  'declined',
+  'rejected',
+  'unanswered',
+  'failed',
+]);
 
 export interface CallContact {
   name: string;
@@ -64,7 +71,10 @@ interface CallContextValue {
   answer: (call: Call) => void;
   decline: (call: Call) => void;
   /** Rings a customer. Resolves with an error message, or null once it's ringing. */
-  startCall: (target: { conversationId: string; contact: CallContact }) => Promise<string | null>;
+  startCall: (target: {
+    conversationId: string;
+    contact: CallContact;
+  }) => Promise<string | null>;
   hangUp: () => void;
   toggleMute: () => void;
 }
@@ -140,9 +150,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     (call: Call) => {
       setCalls((prev) => ({ ...prev, [call.id]: call }));
       const current = activeRef.current;
-      if (current?.callId === call.id && TERMINAL.has(call.status)) finishActive(call.status);
+      if (current?.callId === call.id && TERMINAL.has(call.status))
+        finishActive(call.status);
     },
-    [finishActive],
+    [finishActive]
   );
 
   // Realtime feed of this account's calls, plus a catch-up read of any
@@ -168,11 +179,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
       .channel(`calls:${accountId}`)
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'calls', filter: `account_id=eq.${accountId}` },
+        {
+          event: '*',
+          schema: 'public',
+          table: 'calls',
+          filter: `account_id=eq.${accountId}`,
+        },
         (payload) => {
           if (payload.eventType === 'DELETE') return;
           upsert(payload.new as Call);
-        },
+        }
       )
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') void catchUp();
@@ -222,8 +238,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (!data) return;
       setContacts((prev) => {
         const next = { ...prev };
-        for (const row of data as { id: string; name: string | null; profile_name: string | null; phone: string }[]) {
-          next[row.id] = { name: row.name || row.profile_name || row.phone, phone: row.phone };
+        for (const row of data as {
+          id: string;
+          name: string | null;
+          profile_name: string | null;
+          phone: string;
+        }[]) {
+          next[row.id] = {
+            name: row.name || row.profile_name || row.phone,
+            phone: row.phone,
+          };
         }
         return next;
       });
@@ -241,7 +265,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       typeof Notification !== 'undefined' &&
       Notification.permission === 'granted'
     ) {
-      notification = new Notification(t('notificationTitle'), { body: t('notificationBody'), tag: 'whatsapp-call' });
+      notification = new Notification(t('notificationTitle'), {
+        body: t('notificationBody'),
+        tag: 'whatsapp-call',
+      });
       notification.onclick = () => window.focus();
     }
     return () => {
@@ -286,10 +313,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
         try {
           const prepared = await answerOffer(call.offer_sdp!);
           session = prepared.session;
-          const claim = await postAction(call.id, { action: 'answer', sdp: prepared.sdp });
+          const claim = await postAction(call.id, {
+            action: 'answer',
+            sdp: prepared.sdp,
+          });
           if (!claim.ok) {
             session.close();
-            setCardError(call.id, claim.status === 409 ? t('answeredElsewhere') : claim.data?.error || t('answerFailed'));
+            setCardError(
+              call.id,
+              claim.status === 409
+                ? t('answeredElsewhere')
+                : claim.data?.error || t('answerFailed')
+            );
             return;
           }
           sessionRef.current = session;
@@ -297,7 +332,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
             callId: call.id,
             direction: 'inbound',
             conversationId: call.conversation_id,
-            contact: call.contact_id ? contacts[call.contact_id] ?? null : null,
+            contact: call.contact_id
+              ? (contacts[call.contact_id] ?? null)
+              : null,
             phase: 'connecting',
             startedAt: null,
             endedAt: null,
@@ -312,11 +349,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
             throw new Error(t('audioFailed'));
           }
           const accept = await postAction(call.id, { action: 'accept' });
-          if (!accept.ok) throw new Error(accept.data?.error || t('answerFailed'));
+          if (!accept.ok)
+            throw new Error(accept.data?.error || t('answerFailed'));
           setActive((current) =>
             current?.callId === call.id && current.phase === 'connecting'
               ? { ...current, phase: 'active', startedAt: Date.now() }
-              : current,
+              : current
           );
           session.pc.addEventListener('connectionstatechange', () => {
             if (session?.pc.connectionState === 'failed') {
@@ -341,7 +379,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
       })();
     },
-    [contacts, finishActive, setCardError, t],
+    [contacts, finishActive, setCardError, t]
   );
 
   const decline = useCallback(
@@ -349,11 +387,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setBusyCallId(call.id);
       void (async () => {
         const result = await postAction(call.id, { action: 'decline' });
-        if (!result.ok && result.status !== 409) setCardError(call.id, result.data?.error || t('declineFailed'));
+        if (!result.ok && result.status !== 409)
+          setCardError(call.id, result.data?.error || t('declineFailed'));
         setBusyCallId((id) => (id === call.id ? null : id));
       })();
     },
-    [setCardError, t],
+    [setCardError, t]
   );
 
   const micMessage = useCallback(

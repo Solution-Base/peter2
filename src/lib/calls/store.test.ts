@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { createFakeDb } from './fake-db';
-import { applyTerminate, callPreviewText, recordInboundCall, transitionCall } from './store';
+import {
+  applyTerminate,
+  callPreviewText,
+  recordInboundCall,
+  transitionCall,
+} from './store';
 
 function seeded() {
   return createFakeDb({
-    conversations: [{ id: 'conv-1', unread_count: 2, last_message_text: 'hello' }],
+    conversations: [
+      { id: 'conv-1', unread_count: 2, last_message_text: 'hello' },
+    ],
     profiles: [{ user_id: 'user-1', full_name: 'Dewi' }],
   });
 }
@@ -27,7 +34,9 @@ describe('callPreviewText', () => {
   it('describes each outcome', () => {
     expect(callPreviewText('inbound', 'missed')).toBe('Missed voice call');
     expect(callPreviewText('inbound', 'declined')).toBe('Declined voice call');
-    expect(callPreviewText('outbound', 'rejected')).toBe('Outgoing voice call, not answered');
+    expect(callPreviewText('outbound', 'rejected')).toBe(
+      'Outgoing voice call, not answered'
+    );
     expect(callPreviewText('inbound', 'ended')).toBe('Incoming voice call');
     expect(callPreviewText('outbound', 'ended')).toBe('Outgoing voice call');
   });
@@ -45,7 +54,11 @@ describe('recordInboundCall', () => {
       content_type: 'call',
       content_text: 'Incoming voice call',
       message_id: 'wacid.1',
-      call_summary: { direction: 'inbound', status: 'ringing', handled_by_name: null },
+      call_summary: {
+        direction: 'inbound',
+        status: 'ringing',
+        handled_by_name: null,
+      },
     });
     expect(call.message_id).toBe(message.id);
     expect(db.tables.conversations[0]).toMatchObject({
@@ -124,7 +137,10 @@ describe('applyTerminate', () => {
       handled_by: 'user-1',
       answered_at: '2026-12-13T03:00:05.000Z',
     });
-    const ended = await applyTerminate(db.client, 'acc-1', { ...terminate, durationSeconds: 95 });
+    const ended = await applyTerminate(db.client, 'acc-1', {
+      ...terminate,
+      durationSeconds: 95,
+    });
     expect(ended).toMatchObject({ status: 'ended', duration_seconds: 95 });
     expect(db.tables.messages[0].call_summary).toMatchObject({
       status: 'ended',
@@ -137,7 +153,10 @@ describe('applyTerminate', () => {
   it('keeps a declined call declined', async () => {
     const db = seeded();
     const call = await ring(db);
-    await transitionCall(db.client, call.id, ['ringing'], { status: 'declined', handled_by: 'user-1' });
+    await transitionCall(db.client, call.id, ['ringing'], {
+      status: 'declined',
+      handled_by: 'user-1',
+    });
     const after = await applyTerminate(db.client, 'acc-1', terminate);
     expect(after?.status).toBe('declined');
     expect(db.tables.conversations[0].unread_count).toBe(2);

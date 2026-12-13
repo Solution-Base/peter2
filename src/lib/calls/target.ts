@@ -23,7 +23,8 @@ export async function loadCallTarget(
     .eq('account_id', accountId)
     .maybeSingle();
   if (error) throw new Error(`Could not load the chat: ${error.message}`);
-  const contact = conversation?.contacts as { phone?: string } | { phone?: string }[] | null;
+  const contact = conversation?.contacts as
+    { phone?: string } | { phone?: string }[] | null;
   const phone = Array.isArray(contact) ? contact[0]?.phone : contact?.phone;
   if (!conversation || !conversation.contact_id || !phone) return null;
 
@@ -40,6 +41,7 @@ export async function loadCallTarget(
     conversationId,
     contactId: conversation.contact_id as string,
     phone,
-    windowOpen: !sessionWindow(lastInbound?.created_at as string | undefined).expired,
+    windowOpen: !sessionWindow(lastInbound?.created_at as string | undefined)
+      .expired,
   };
 }
