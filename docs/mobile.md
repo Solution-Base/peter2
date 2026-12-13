@@ -42,6 +42,40 @@ realtime go straight to Supabase, as on the website.
   the website.
 - Sending while offline (a send queue).
 
+## WhatsApp calls on the phone
+
+Calls are answered in the app the same way as on the website. On
+Android the phone also rings when the app is closed or the phone is
+locked, with Answer and Decline on the lock screen, and keeps the
+call's audio when the app goes to the background.
+
+- **Ring this phone for calls** in Settings > Calls turns ringing on
+  or off for that phone only. It's on by default for owners, admins,
+  agents and repliers; viewers never ring.
+- Decline on the phone's notification silences that phone only. The
+  rest of the team keeps ringing until someone answers or the caller
+  hangs up.
+- iPhones don't ring while the app is closed. That needs Apple's VoIP
+  push, which needs a paid Apple Developer account. The app still
+  answers calls while it's open.
+
+Ringing uses Firebase Cloud Messaging, which is free:
+
+1. In the [Firebase console](https://console.firebase.google.com),
+   create a project and add an Android app with the app id
+   (`app.peter2.mobile`, or your own).
+2. Download `google-services.json` into `android/app/`, then build the
+   app again. Without it the app works but never rings.
+3. In the Firebase project's settings, under Service accounts, make a
+   new private key. Put the whole JSON file in the website's
+   `FIREBASE_SERVICE_ACCOUNT` environment variable, as it is or
+   base64-encoded, and redeploy.
+4. Run `supabase/migrations/081_push_devices.sql`.
+
+On Android 14 and later, the phone may ask to allow full-screen
+notifications before a call can show on the lock screen. Settings >
+Calls in the app links to that setting when it's off.
+
 ## Build
 
 Needs Node 22 or later for the Capacitor CLI, plus Android Studio for
@@ -83,8 +117,9 @@ Run `npm run mobile:sync` again after every change to the app code.
   Bundle Identifier in Xcode. Stores tie the id to the app for good.
 - Add your icons and splash screens (for example with
   `@capacitor/assets`).
-- Permissions already set: microphone on Android
-  (`RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`), and microphone, camera and
+- Permissions already set: microphone, notifications, full-screen
+  call notifications and a microphone foreground service for calls on
+  Android, and microphone, camera and
   photo library descriptions on iOS (`Info.plist`).
 
 ## Capacitor version

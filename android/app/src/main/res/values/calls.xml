@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calls_channel_incoming">Incoming WhatsApp calls</string>
+    <string name="calls_channel_ongoing">WhatsApp call in progress</string>
+    <string name="calls_incoming">Incoming WhatsApp call</string>
+    <string name="calls_ongoing">On a WhatsApp call</string>
+    <string name="calls_unknown_caller">WhatsApp caller</string>
+</resources>

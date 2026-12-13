@@ -24,6 +24,7 @@ import {
 } from '@/lib/calls/webrtc';
 import { startRingtone, stopRingtone } from '@/lib/calls/ringtone';
 import type { Call } from '@/types';
+import { usePhoneCalls } from './use-phone-calls';
 
 /** Meta gives up on an unanswered call after 30 to 60 seconds. */
 const RING_WINDOW_MS = 75_000;
@@ -510,6 +511,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       return { ...current, muted: !current.muted };
     });
   }, []);
+
+  usePhoneCalls({ accountId, canAnswer, calls, active, answer, hangUp });
 
   // Drop the audio if the whole shell unmounts (sign-out).
   useEffect(() => closeSession, [closeSession]);

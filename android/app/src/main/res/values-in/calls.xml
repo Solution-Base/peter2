@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calls_channel_incoming">Panggilan WhatsApp masuk</string>
+    <string name="calls_channel_ongoing">Panggilan WhatsApp berlangsung</string>
+    <string name="calls_incoming">Panggilan WhatsApp masuk</string>
+    <string name="calls_ongoing">Sedang dalam panggilan WhatsApp</string>
+    <string name="calls_unknown_caller">Penelepon WhatsApp</string>
+</resources>

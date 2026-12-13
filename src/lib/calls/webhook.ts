@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createLogger } from '@/lib/log';
+import { inBackground } from './ring';
 import {
   applyTerminate,
   findCall,
@@ -49,6 +50,11 @@ export interface CallsWebhookDeps {
     phone: string;
     name: string;
   }) => Promise<{ contactId: string; conversationId: string } | null>;
+  /** Rings the mobile app on members' phones; see ./ring. */
+  ring?: (
+    call: CallRow,
+    caller: { name: string; phone: string }
+  ) => Promise<void>;
   /** For tests; waits between lookups of a call we just placed. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -227,6 +233,16 @@ async function handleIncoming(
   });
   log.info(
     recorded ? 'incoming call ringing' : 'incoming call already recorded',
-    { call: call.id }
+    {
+      call: call.id,
+    }
   );
+  if (recorded && deps.ring) {
+    const ring = deps.ring;
+    const caller = {
+      name: contact?.profile?.name || call.from,
+      phone: call.from,
+    };
+    inBackground(() => ring(recorded, caller));
+  }
 }

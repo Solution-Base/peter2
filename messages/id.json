@@ -2186,7 +2186,19 @@
       "adminOnly": "Hanya admin workspace yang dapat mengubah pengaturan ini.",
       "saving": "Menyimpan…",
       "saved": "Pengaturan panggilan disimpan.",
-      "saveFailed": "Tidak dapat menyimpan pengaturan panggilan. Coba lagi."
+      "saveFailed": "Tidak dapat menyimpan pengaturan panggilan. Coba lagi.",
+      "phone": {
+        "loading": "Memeriksa ponsel ini…",
+        "unavailable": "Aplikasi ini belum diatur untuk berdering saat ada panggilan. Anda tetap bisa menjawab panggilan saat aplikasi terbuka.",
+        "loadFailed": "Tidak dapat mengatur dering di ponsel ini. Tutup dan buka lagi aplikasinya untuk mencoba lagi.",
+        "ring": "Bunyikan ponsel ini saat ada panggilan",
+        "ringHelp": "Tetap berdering saat aplikasi ditutup atau ponsel terkunci. Hanya ponsel ini yang berubah.",
+        "notificationsOff": "Notifikasi Peter2 dimatikan, jadi ponsel ini tidak bisa berdering.",
+        "allowNotifications": "Izinkan notifikasi",
+        "lockScreenOff": "Panggilan belum bisa muncul di layar kunci. Aktifkan notifikasi layar penuh untuk Peter2 di pengaturan ponsel.",
+        "openSettings": "Buka pengaturan",
+        "saveFailed": "Tidak dapat menyimpan. Coba lagi."
+      }
     }
   },
   "LanguageToggle": {

@@ -6,7 +6,10 @@ import { createClient } from '@supabase/supabase-js';
 import { decrypt, encrypt, isLegacyFormat } from '@/lib/whatsapp/encryption';
 import { getMediaUrl, downloadMedia } from '@/lib/whatsapp/meta-api';
 import { applyMessageEdit } from '@/lib/whatsapp/inbound-edit';
-import { DEFAULT_COUNTRY_CODE, normalizePhone } from '@/lib/whatsapp/phone-utils';
+import {
+  DEFAULT_COUNTRY_CODE,
+  normalizePhone,
+} from '@/lib/whatsapp/phone-utils';
 import { recordBroadcastReply } from '@/lib/whatsapp/broadcast-engagement';
 import { findExistingContact, isUniqueViolation } from '@/lib/contacts/dedupe';
 import { verifyMetaWebhookSignature } from '@/lib/whatsapp/webhook-signature';
@@ -27,8 +30,12 @@ import {
   type BroadcastSentMessage,
 } from '@/lib/whatsapp/broadcast-message';
 import { createLogger } from '@/lib/log';
-import { handleCallsWebhook, type CallsWebhookValue } from '@/lib/calls/webhook';
+import {
+  handleCallsWebhook,
+  type CallsWebhookValue,
+} from '@/lib/calls/webhook';
 import { CALL_PERMISSION_REPLY_TEXT } from '@/lib/calls/preview';
+import { ringPhones } from '@/lib/calls/ring';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 const log = createLogger('webhook');
@@ -442,7 +449,7 @@ function toContentType(type: string): string {
 
 async function processWebhook(
   body: { entry?: WhatsAppWebhookEntry[] },
-  requestStartedAt: number,
+  requestStartedAt: number
 ) {
   if (!body.entry) return;
   const changedTemplates = new Set<string>();
@@ -465,8 +472,15 @@ async function processWebhook(
           { field: change.field, value: change.value as unknown },
           supabaseAdmin()
         );
-        if (['message_template_status_update', 'template_category_update'].includes(change.field)) {
-          const metaId = (change.value as { message_template_id?: string | number }).message_template_id;
+        if (
+          [
+            'message_template_status_update',
+            'template_category_update',
+          ].includes(change.field)
+        ) {
+          const metaId = (
+            change.value as { message_template_id?: string | number }
+          ).message_template_id;
           if (metaId) changedTemplates.add(String(metaId));
         }
         continue;
@@ -490,6 +504,7 @@ async function processWebhook(
       if (change.field === 'calls') {
         await handleCallsWebhook(change.value as unknown as CallsWebhookValue, {
           db: supabaseAdmin(),
+          ring: (call, caller) => ringPhones(supabaseAdmin(), call, caller),
           resolveAccount: async (phoneNumberId) => {
             const config = await resolveConfigByPhoneNumberId(phoneNumberId);
             return config
@@ -565,7 +580,10 @@ async function processWebhook(
       .eq('meta_template_id', metaId);
     if (error) throw new Error(error.message);
     for (const template of data ?? []) {
-      await processWaitingTemplates(db, { templateId: template.id, requestStartedAt });
+      await processWaitingTemplates(db, {
+        templateId: template.id,
+        requestStartedAt,
+      });
     }
   }
 }
@@ -1210,7 +1228,10 @@ async function storeCallPermissionReply(
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversation.id);
-  log.info('call permission reply', { conversation: conversation.id, accepted });
+  log.info('call permission reply', {
+    conversation: conversation.id,
+    accepted,
+  });
 }
 
 async function processMessage(

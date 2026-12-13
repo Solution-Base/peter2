@@ -1,6 +1,6 @@
 /**
  * Just enough of the Supabase query builder for the call store's
- * tests: select/insert/update with eq/in filters, single/maybeSingle,
+ * tests: select/insert/update/upsert/delete with eq/in filters, single/maybeSingle,
  * and the unique (account_id, wa_call_id) key on calls. Test-only.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -14,6 +14,11 @@ export interface FakeDb {
 
 let nextId = 1;
 
+/** Column defaults the real tables set, so new rows look the same. */
+const DEFAULTS: Record<string, Row> = {
+  push_devices: { ring_calls: true },
+};
+
 export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
   const tables: Record<string, Row[]> = {
     calls: [],
@@ -25,7 +30,8 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
 
   function from(table: string) {
     tables[table] ??= [];
-    let op: 'select' | 'insert' | 'update' = 'select';
+    let op: 'select' | 'insert' | 'update' | 'delete' | 'upsert' = 'select';
+    let conflictKey = 'id';
     let payload: Row | null = null;
     const filters: Array<(row: Row) => boolean> = [];
 
@@ -35,7 +41,11 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
     } => {
       const rows = tables[table];
       if (op === 'insert') {
-        const row: Row = { id: `${table}-${nextId++}`, ...payload };
+        const row: Row = {
+          id: `${table}-${nextId++}`,
+          ...DEFAULTS[table],
+          ...payload,
+        };
         if (
           table === 'calls' &&
           rows.some(
@@ -51,9 +61,28 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
         rows.push(row);
         return { data: [structuredClone(row)], error: null };
       }
+      if (op === 'upsert') {
+        const existing = rows.find(
+          (r) => r[conflictKey] === payload?.[conflictKey]
+        );
+        if (existing) {
+          Object.assign(existing, payload);
+          return { data: [structuredClone(existing)], error: null };
+        }
+        const row: Row = {
+          id: `${table}-${nextId++}`,
+          ...DEFAULTS[table],
+          ...payload,
+        };
+        rows.push(row);
+        return { data: [structuredClone(row)], error: null };
+      }
       const matched = rows.filter((row) => filters.every((f) => f(row)));
       if (op === 'update') {
         for (const row of matched) Object.assign(row, payload);
+      }
+      if (op === 'delete') {
+        tables[table] = rows.filter((row) => !matched.includes(row));
       }
       return { data: matched.map((row) => structuredClone(row)), error: null };
     };
@@ -63,6 +92,16 @@ export function createFakeDb(seed: Record<string, Row[]> = {}): FakeDb {
       insert: (row: Row) => {
         op = 'insert';
         payload = row;
+        return query;
+      },
+      upsert: (row: Row, options?: { onConflict?: string }) => {
+        op = 'upsert';
+        payload = row;
+        conflictKey = options?.onConflict ?? 'id';
+        return query;
+      },
+      delete: () => {
+        op = 'delete';
         return query;
       },
       update: (patch: Row) => {

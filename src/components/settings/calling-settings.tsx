@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/dashboard/skeleton';
 import { useAuth } from '@/hooks/use-auth';
 import type { CallingSettingsResponse } from '@/lib/whatsapp/calling';
+import { PhoneRingingCard } from './phone-ringing-card';
 import { SettingsPanelHead } from './settings-panel-head';
 
 type Field = 'enabled' | 'callbackRequests';
@@ -85,6 +86,7 @@ export function CallingSettings() {
         titleId="calling-title"
         description={t('description')}
       />
+      <PhoneRingingCard />
       {loadFailed ? (
         <Card>
           <CardContent className="space-y-3">

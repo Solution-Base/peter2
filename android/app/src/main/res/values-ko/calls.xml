@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="calls_channel_incoming">수신 WhatsApp 전화</string>
+    <string name="calls_channel_ongoing">진행 중인 WhatsApp 전화</string>
+    <string name="calls_incoming">WhatsApp 전화가 왔습니다</string>
+    <string name="calls_ongoing">WhatsApp 통화 중</string>
+    <string name="calls_unknown_caller">WhatsApp 발신자</string>
+</resources>

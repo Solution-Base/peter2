@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { inBackground, stopRinging } from './ring';
 import type { CallDirection, CallStatus, CallSummary } from '@/types';
 
 /**
@@ -229,6 +230,15 @@ export async function transitionCall(
   if (error) throw new Error(`Could not update the call: ${error.message}`);
   const call = (data as CallRow | null) ?? null;
   if (call) await syncCallMessage(db, call);
+  // Phones still ringing for this call can stop now.
+  if (
+    call &&
+    call.direction === 'inbound' &&
+    from.includes('ringing') &&
+    call.status !== 'ringing'
+  ) {
+    inBackground(() => stopRinging(db, call));
+  }
   return call;
 }
 

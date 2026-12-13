@@ -18,6 +18,7 @@ import { fullPageNavigate } from "@/lib/mobile/config";
 import type { User } from "@supabase/supabase-js";
 import { DEFAULT_CURRENCY } from "@/lib/currency";
 import { getUsernameFromEmail } from "@/lib/username";
+import { forgetThisPhone } from "@/lib/mobile/call-push";
 import {
   canEditSettings as canEditSettingsFor,
   canManageMembers as canManageMembersFor,
@@ -359,6 +360,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const supabase = createClient();
+    // Stop ringing this phone for calls while still signed in to say so.
+    await forgetThisPhone();
     await supabase.auth.signOut();
     // Cached chats and media belong to this session only.
     clearMessageCache();

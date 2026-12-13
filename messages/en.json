@@ -2186,7 +2186,19 @@
       "adminOnly": "Only workspace admins can change these settings.",
       "saving": "Saving…",
       "saved": "Call settings saved.",
-      "saveFailed": "Could not save the call settings. Try again."
+      "saveFailed": "Could not save the call settings. Try again.",
+      "phone": {
+        "loading": "Checking this phone…",
+        "unavailable": "This copy of the app isn't set up to ring for calls yet. You can still answer calls while the app is open.",
+        "loadFailed": "Could not set up ringing on this phone. Close and reopen the app to try again.",
+        "ring": "Ring this phone for calls",
+        "ringHelp": "Rings even when the app is closed or the phone is locked. Only this phone changes.",
+        "notificationsOff": "Notifications are off for Peter2, so this phone can't ring.",
+        "allowNotifications": "Allow notifications",
+        "lockScreenOff": "Calls can't show on the lock screen yet. Turn on full-screen notifications for Peter2 in your phone's settings.",
+        "openSettings": "Open settings",
+        "saveFailed": "Could not save. Try again."
+      }
     }
   },
   "LanguageToggle": {
