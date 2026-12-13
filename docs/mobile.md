@@ -23,11 +23,14 @@ realtime go straight to Supabase, as on the website.
 - Pages for one broadcast, flow or automation take the id as `?id=`
   (`/broadcasts/view?id=…`), because a static export can't hold a page
   per id. Old links like `/broadcasts/<id>` redirect on the website.
+- Embedded Signup (connecting WhatsApp with Facebook) can't run in the
+  app. When the website has it set up, Settings → WhatsApp shows
+  "Connect on the website", which opens the website's WhatsApp settings
+  in the phone's browser window (`@capacitor/browser`). The app reloads
+  the connection when that window closes or the app comes back.
 
 ## Not in the app yet
 
-- Embedded Signup (connecting WhatsApp with Facebook): use the website,
-  or the manual form in Settings.
 - Invite links (`/join/...`) and short links (`/r/...`): they open on
   the website.
 - Offline use.
