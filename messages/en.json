@@ -2105,5 +2105,18 @@
     "newTab": "(opens in a new tab)",
     "seconds": "{count, plural, one {# second} other {# seconds}}",
     "minutes": "{count, plural, one {# minute} other {# minutes}}"
+  },
+  "ConnectPage": {
+    "title": "{app} wants to send WhatsApp messages from {account}",
+    "titleProblem": "Can't connect",
+    "description": "Connecting gives it a key to this account. You can remove it any time in Settings, API keys.",
+    "canSend": "Send broadcasts from your WhatsApp number",
+    "canRead": "See your message templates",
+    "allow": "Allow",
+    "cancel": "Cancel",
+    "failed": "Could not connect. Please try again.",
+    "badLink": "This connect link is incomplete. Go back to the app and try again.",
+    "notAllowed": "This app is not allowed to connect to peter2.",
+    "adminOnly": "Only an admin of this account can connect apps."
   }
 }

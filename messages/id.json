@@ -2105,5 +2105,18 @@
     "newTab": "(terbuka di tab baru)",
     "seconds": "{count, plural, other {# detik}}",
     "minutes": "{count, plural, other {# menit}}"
+  },
+  "ConnectPage": {
+    "title": "{app} ingin mengirim pesan WhatsApp dari {account}",
+    "titleProblem": "Tidak bisa terhubung",
+    "description": "Menghubungkan akan memberinya kunci ke akun ini. Anda bisa menghapusnya kapan saja di Pengaturan, API keys.",
+    "canSend": "Mengirim broadcast dari nomor WhatsApp Anda",
+    "canRead": "Melihat template pesan Anda",
+    "allow": "Izinkan",
+    "cancel": "Batal",
+    "failed": "Gagal terhubung. Silakan coba lagi.",
+    "badLink": "Link ini tidak lengkap. Kembali ke aplikasi dan coba lagi.",
+    "notAllowed": "Aplikasi ini tidak diizinkan terhubung ke peter2.",
+    "adminOnly": "Hanya admin akun ini yang bisa menghubungkan aplikasi."
   }
 }

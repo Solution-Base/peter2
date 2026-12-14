@@ -2105,5 +2105,18 @@
     "newTab": "(새 탭에서 열림)",
     "seconds": "{count, plural, other {#초}}",
     "minutes": "{count, plural, other {#분}}"
+  },
+  "ConnectPage": {
+    "title": "{app}이(가) {account}에서 WhatsApp 메시지를 보내려고 합니다",
+    "titleProblem": "연결할 수 없습니다",
+    "description": "연결하면 이 계정의 키가 발급됩니다. 설정의 API 키에서 언제든지 삭제할 수 있습니다.",
+    "canSend": "WhatsApp 번호로 브로드캐스트 보내기",
+    "canRead": "메시지 템플릿 보기",
+    "allow": "허용",
+    "cancel": "취소",
+    "failed": "연결하지 못했습니다. 다시 시도해 주세요.",
+    "badLink": "연결 링크가 올바르지 않습니다. 앱으로 돌아가 다시 시도해 주세요.",
+    "notAllowed": "이 앱은 peter2에 연결할 수 없습니다.",
+    "adminOnly": "이 계정의 관리자만 앱을 연결할 수 있습니다."
   }
 }
