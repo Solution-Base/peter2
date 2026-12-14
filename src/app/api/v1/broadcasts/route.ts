@@ -13,7 +13,13 @@
 //                                            // via the retry endpoint)
 //       { "to": "+14155550123", "params": ["Jane"] },
 //       { "to": "+14155550124" }
-//     ]
+//     ],
+//     "scheduled_at": "2026-12-24T09:00:00Z" // optional: send later.
+//                                            // The broadcast waits as
+//                                            // 'scheduled' and may start
+//                                            // with no recipients; add
+//                                            // them with PUT/POST
+//                                            // /api/v1/broadcasts/{id}/recipients
 //   }
 //
 // The broadcast + its recipient rows are persisted synchronously, then
@@ -25,8 +31,8 @@
 // `Idempotent-Replayed: true`, instead of creating a second broadcast.
 //
 // Response (202):
-//   { "data": { "broadcast_id", "status": "sending",
-//               "total_recipients", "accepted", "rejected" } }
+//   { "data": { "broadcast_id", "status": "sending" | "scheduled",
+//               "scheduled_at", "total_recipients", "accepted", "rejected" } }
 // ============================================================
 
 import { NextResponse, after } from 'next/server';
@@ -125,7 +131,9 @@ export async function POST(request: Request) {
         to: typeof r?.to === 'string' ? r.to : '',
         params: Array.isArray(r?.params) ? r.params : undefined,
       })),
+      scheduledAt: body.scheduled_at == null ? null : (body.scheduled_at as string),
     });
+    const scheduledAt = plan.scheduledAt ?? null;
 
     // The broadcast exists now: a retry must get it back, not a new one.
     releaseKey = null;
@@ -133,13 +141,15 @@ export async function POST(request: Request) {
     // Fan out after the response is sent. Uses the same service-role
     // client — no request-scoped auth needed for the Meta calls or
     // the account-scoped row updates.
-    after(() => deliverBroadcast(ctx.supabase, plan));
+    if (!scheduledAt) after(() => deliverBroadcast(ctx.supabase, plan));
 
+    const accepted = scheduledAt ? plan.accepted ?? 0 : plan.planned.length;
     const payload = {
       broadcast_id: plan.broadcastId,
-      status: 'sending',
-      total_recipients: plan.planned.length,
-      accepted: plan.planned.length,
+      status: scheduledAt ? 'scheduled' : 'sending',
+      scheduled_at: scheduledAt,
+      total_recipients: accepted,
+      accepted,
       rejected: plan.rejected,
     };
     if (idempotencyKey) {

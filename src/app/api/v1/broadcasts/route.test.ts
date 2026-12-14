@@ -126,3 +126,31 @@ describe('POST /api/v1/broadcasts', () => {
     expect(createBroadcast).not.toHaveBeenCalled();
   });
 });
+
+describe('POST /api/v1/broadcasts with scheduled_at', () => {
+  it('answers scheduled and does not start a send', async () => {
+    const when = new Date(Date.now() + 86_400_000).toISOString();
+    createBroadcast.mockResolvedValue({
+      broadcastId: 'b-2',
+      planned: [],
+      rejected: 1,
+      accepted: 3,
+      scheduledAt: when,
+    });
+    const res = await post({ ...BODY, scheduled_at: when });
+
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({
+      data: {
+        broadcast_id: 'b-2',
+        status: 'scheduled',
+        scheduled_at: when,
+        total_recipients: 3,
+        accepted: 3,
+        rejected: 1,
+      },
+    });
+    expect(createBroadcast.mock.calls[0][3]).toMatchObject({ scheduledAt: when });
+    expect(after).not.toHaveBeenCalled();
+  });
+});

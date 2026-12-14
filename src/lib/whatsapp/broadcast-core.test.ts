@@ -8,6 +8,9 @@ import {
   planBroadcastStart,
   deliverBroadcast,
   stopBroadcast,
+  appendBroadcastRecipients,
+  replaceBroadcastRecipients,
+  rescheduleBroadcast,
   BroadcastError,
   type BroadcastPlan,
 } from './broadcast-core';
@@ -2268,5 +2271,253 @@ describe('broadcast button parameter snapshots', () => {
     expect(
       writes.filter((write) => write.values.status === 'pending')
     ).toHaveLength(0);
+  });
+});
+
+// ============================================================
+// Scheduling and adding people later (API callers such as Ekklesia)
+// ============================================================
+
+const IN_A_DAY = () => new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+function scheduleDb(extra: Record<string, Fixture> = {}) {
+  return makeDb({
+    contacts: { rows: [] },
+    whatsapp_config: { rows: [CONFIG_ROW] },
+    message_templates: { rows: [TEMPLATE_NO_VARS] },
+    broadcasts: { rows: [{ id: 'b-1', account_id: 'acc' }] },
+    ...extra,
+  });
+}
+
+describe('createBroadcast with scheduledAt', () => {
+  it('saves a scheduled broadcast with its recipients and plans no send', async () => {
+    const { db, writes } = scheduleDb();
+    const when = IN_A_DAY();
+    const plan = await createBroadcast(db, 'acc', 'user', {
+      templateName: 'promo',
+      recipients: [{ to: '+6281234567890' }, { to: '+6281234567891' }],
+      scheduledAt: when,
+    });
+    expect(plan.planned).toEqual([]);
+    expect(plan.accepted).toBe(2);
+    expect(plan.scheduledAt).toBe(when);
+    const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
+    expect(insert?.values).toMatchObject({ status: 'scheduled', scheduled_at: when, total_recipients: 2 });
+    const rows = writes.find((w) => w.table === 'broadcast_recipients' && w.op === 'insert');
+    expect(rows?.values.batch).toHaveLength(2);
+    expect(sendTemplateMessage).not.toHaveBeenCalled();
+  });
+
+  it('accepts an empty list when scheduled, so people can be added later', async () => {
+    const { db, writes } = scheduleDb();
+    const plan = await createBroadcast(db, 'acc', 'user', {
+      templateName: 'promo',
+      recipients: [],
+      scheduledAt: IN_A_DAY(),
+    });
+    expect(plan.accepted).toBe(0);
+    expect(plan.scheduledAt).toBeDefined();
+    expect(writes.some((w) => w.table === 'broadcast_recipients')).toBe(false);
+  });
+
+  it('keeps the media URL and does not upload it until the send starts', async () => {
+    const { db, writes } = scheduleDb({
+      message_templates: {
+        rows: [{ ...TEMPLATE_NO_VARS, header_type: 'image', header_media_url: 'https://cdn.example.com/a.jpg' }],
+      },
+    });
+    await createBroadcast(db, 'acc', 'user', {
+      templateName: 'promo',
+      recipients: [{ to: '+6281234567890' }],
+      scheduledAt: IN_A_DAY(),
+    });
+    expect(uploadMediaFromUrl).not.toHaveBeenCalled();
+    const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
+    expect(insert?.values).toMatchObject({ header_media_url: 'https://cdn.example.com/a.jpg' });
+    expect(insert?.values).not.toHaveProperty('header_media_id');
+  });
+
+  it.each([
+    ['not a time', 'tomorrow'],
+    ['a past time', new Date(Date.now() - 60_000).toISOString()],
+    ['more than a year ahead', new Date(Date.now() + 400 * 24 * 60 * 60 * 1000).toISOString()],
+  ])('rejects %s with a 400 before writing anything', async (_label, when) => {
+    const { db, writes } = scheduleDb();
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        templateName: 'promo',
+        recipients: [{ to: '+6281234567890' }],
+        scheduledAt: when,
+      })
+    ).rejects.toMatchObject({ code: 'bad_request', status: 400 });
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('appendBroadcastRecipients', () => {
+  function appendDb(rpcResult: unknown, extra: Record<string, Fixture> = {}) {
+    const made = scheduleDb(extra);
+    (made.db.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: rpcResult, error: null });
+    return made;
+  }
+
+  it('saves people on a scheduled broadcast without sending', async () => {
+    const { db } = appendDb([{ result: 'queued', run_started_at: null }]);
+    const result = await appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [
+      { to: '+6281234567890', params: ['Ana', 'https://x.test/g/abc'] },
+    ]);
+    expect(result).toMatchObject({ status: 'queued', accepted: 1, rejected: 0, plan: null });
+    expect(db.rpc).toHaveBeenCalledWith('append_broadcast_recipients', {
+      p_account_id: 'acc',
+      p_broadcast_id: 'b-1',
+      p_rows: [{ contact_id: expect.any(String), params: ['Ana', 'https://x.test/g/abc'] }],
+    });
+  });
+
+  it('collapses the same number given twice into one recipient', async () => {
+    const { db } = appendDb([{ result: 'queued', run_started_at: null }]);
+    const result = await appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [
+      { to: '+6281234567890' },
+      { to: '081234567890' },
+    ]);
+    expect(result.accepted).toBe(1);
+  });
+
+  it('plans a send for just the new people when the broadcast already went out', async () => {
+    const { db } = appendDb([{ result: 'sending', run_started_at: '2026-12-14T00:00:00Z' }], {
+      broadcasts: {
+        rows: [{ ...sentBroadcast({ status: 'sending' }), account_id: 'acc', started_at: '2026-12-14T00:00:00Z' }],
+      },
+      broadcast_recipients: {
+        rows: [
+          {
+            id: 'rec-new',
+            contact_id: 'c-9',
+            status: 'pending',
+            attempt_count: 0,
+            template_params: [],
+            contact: { id: 'c-9', phone: '+6281234567890' },
+          },
+        ],
+      },
+    });
+    const result = await appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [{ to: '+6281234567890' }]);
+    expect(result.status).toBe('sending');
+    expect(result.plan?.planned).toEqual([
+      expect.objectContaining({ recipientRowId: 'rec-new', phone: '+6281234567890' }),
+    ]);
+    expect(result.plan?.runStartedAt).toBe('2026-12-14T00:00:00Z');
+  });
+
+  it('closes the run it opened when nothing is left to send', async () => {
+    const { db, writes } = appendDb([{ result: 'sending', run_started_at: 'run-1' }], {
+      broadcasts: { rows: [{ ...sentBroadcast({ status: 'sending' }), account_id: 'acc', started_at: 'run-1' }] },
+      broadcast_recipients: { rows: [] },
+    });
+    const result = await appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [{ to: '+6281234567890' }]);
+    expect(result.plan).toBeNull();
+    const close = writes.find((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(close?.filters).toEqual(
+      expect.arrayContaining([
+        ['status', 'sending'],
+        ['started_at', 'run-1'],
+      ])
+    );
+  });
+
+  it('refuses while the broadcast is still sending its last run', async () => {
+    const { db } = appendDb([{ result: 'busy', run_started_at: null }]);
+    await expect(
+      appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [{ to: '+6281234567890' }])
+    ).rejects.toMatchObject({ code: 'broadcast_busy', status: 409 });
+  });
+
+  it("answers 404 for another account's broadcast before creating contacts", async () => {
+    const { db, writes } = appendDb([{ result: 'queued' }], { broadcasts: { rows: [] } });
+    await expect(
+      appendBroadcastRecipients(db, 'acc', 'user', 'b-x', [{ to: '+6281234567890' }])
+    ).rejects.toMatchObject({ code: 'not_found', status: 404 });
+    expect(writes).toEqual([]);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects an empty list and a list with no valid number', async () => {
+    const { db } = appendDb([{ result: 'queued' }]);
+    await expect(appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [])).rejects.toMatchObject({ status: 400 });
+    await expect(
+      appendBroadcastRecipients(db, 'acc', 'user', 'b-1', [{ to: 'abc' }])
+    ).rejects.toMatchObject({ status: 400 });
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('replaceBroadcastRecipients', () => {
+  it('replaces the list and reports how many were kept', async () => {
+    const { db } = scheduleDb();
+    (db.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: 'replaced', error: null });
+    const result = await replaceBroadcastRecipients(db, 'acc', 'user', 'b-1', [
+      { to: '+6281234567890', params: ['Ana'] },
+      { to: 'not a phone' },
+    ]);
+    expect(result).toEqual({ accepted: 1, rejected: 1 });
+  });
+
+  it('clears the list when given an empty one', async () => {
+    const { db } = scheduleDb();
+    (db.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: 'replaced', error: null });
+    await replaceBroadcastRecipients(db, 'acc', 'user', 'b-1', []);
+    expect(db.rpc).toHaveBeenCalledWith('replace_broadcast_recipients', {
+      p_account_id: 'acc',
+      p_broadcast_id: 'b-1',
+      p_rows: [],
+    });
+  });
+
+  it('refuses once the broadcast has started', async () => {
+    const { db } = scheduleDb();
+    (db.rpc as ReturnType<typeof vi.fn>).mockResolvedValue({ data: 'started', error: null });
+    await expect(
+      replaceBroadcastRecipients(db, 'acc', 'user', 'b-1', [{ to: '+6281234567890' }])
+    ).rejects.toMatchObject({ code: 'conflict', status: 409 });
+  });
+});
+
+describe('rescheduleBroadcast', () => {
+  it('moves the time of a scheduled broadcast', async () => {
+    const { db, writes } = scheduleDb();
+    const when = IN_A_DAY();
+    await expect(rescheduleBroadcast(db, 'acc', 'b-1', when)).resolves.toEqual({
+      status: 'scheduled',
+      scheduled_at: when,
+    });
+    const update = writes.find((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(update?.values).toMatchObject({ status: 'scheduled', scheduled_at: when });
+    expect(update?.filters).toContainEqual(['status', ['draft', 'scheduled']]);
+  });
+
+  it('takes it off the schedule with null', async () => {
+    const { db } = scheduleDb();
+    await expect(rescheduleBroadcast(db, 'acc', 'b-1', null)).resolves.toEqual({
+      status: 'draft',
+      scheduled_at: null,
+    });
+  });
+
+  it('refuses once the broadcast has started', async () => {
+    const { db } = scheduleDb({
+      broadcasts: { rows: [{ id: 'b-1', account_id: 'acc' }], onUpdate: () => [] },
+    });
+    await expect(rescheduleBroadcast(db, 'acc', 'b-1', IN_A_DAY())).rejects.toMatchObject({
+      code: 'conflict',
+      status: 409,
+    });
+  });
+
+  it('rejects a past time', async () => {
+    const { db } = scheduleDb();
+    await expect(
+      rescheduleBroadcast(db, 'acc', 'b-1', new Date(Date.now() - 1000).toISOString())
+    ).rejects.toMatchObject({ status: 400 });
   });
 });
