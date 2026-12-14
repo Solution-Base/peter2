@@ -369,6 +369,11 @@ Optional filters: `?name=ticket_ready&language=id`.
 }
 ```
 
+To help an admin create a template, link to
+`/templates?new=1&name=…&category=Utility&language=id&body=…&example_1=…`.
+It opens the new template form filled in (URL-encode each value); the
+admin checks it and submits it to Meta.
+
 ### `POST /api/v1/broadcasts/{id}/retry`
 
 Re-send **only** the failed recipients of an existing broadcast, reusing

@@ -37,6 +37,9 @@ and polish.
   everything stays on one broadcast page. `GET /api/v1/templates` lists
   templates and their approval status. Needs
   `supabase/migrations/078_api_broadcast_recipients.sql`.
+- **Template links.** `/templates?new=1&name=…&body=…` opens the new
+  template form already filled in, for the admin to check and submit.
+
 - **Scheduled broadcasts.** Schedule a broadcast for a date and time
   from the last wizard step. On the broadcast page, *Start now*, *Edit*
   the time, or *Cancel schedule* until it goes out. A cancelled
