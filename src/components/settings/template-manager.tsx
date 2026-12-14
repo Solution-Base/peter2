@@ -67,6 +67,7 @@ import {
   TEMPLATE_LIMITS,
 } from '@/lib/whatsapp/template-validators';
 import { TEMPLATE_LANGUAGES } from '@/lib/whatsapp/template-languages';
+import { templatePrefillFromQuery } from '@/lib/whatsapp/template-prefill';
 
 const CATEGORIES = ['Marketing', 'Utility', 'Authentication'] as const;
 type HeaderFormat = 'none' | 'text' | 'image' | 'video' | 'document';
@@ -232,6 +233,22 @@ export function TemplateManager() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authLoading, profileLoading, user?.id, accountId]);
 
+  // Another app (e.g. Ekklesia) can link here with a new template
+  // filled in. Opened once, after the first load, and the query is
+  // dropped so a reload does not open it again.
+  const prefillHandled = useRef(false);
+  function openLinkedTemplate() {
+    if (prefillHandled.current || !canEdit) return;
+    prefillHandled.current = true;
+    const prefill = templatePrefillFromQuery(new URLSearchParams(window.location.search));
+    if (!prefill) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    setViewOnly(false);
+    setEditingId(null);
+    setForm({ ...emptyForm, ...prefill, language: prefill.language ?? emptyForm.language });
+    setDialogOpen(true);
+  }
+
   async function fetchTemplates() {
     if (!accountId) return;
     try {
@@ -243,6 +260,7 @@ export function TemplateManager() {
         .order('created_at', { ascending: false });
       if (error) throw error;
       setTemplates(data || []);
+      openLinkedTemplate();
     } catch (err) {
       console.error('Failed to fetch templates:', err);
       toast.error(t('toastLoadFailed'));
