@@ -24,6 +24,14 @@ and polish.
 
 ### Added
 
+- **API: schedule broadcasts and add people later.** `POST
+  /api/v1/broadcasts` takes `scheduled_at`; `PATCH
+  /api/v1/broadcasts/{id}` moves or cancels the time; `POST` and `PUT
+  /api/v1/broadcasts/{id}/recipients` add to or replace the people. A
+  broadcast that already went out sends to just the people added, so
+  everything stays on one broadcast page. `GET /api/v1/templates` lists
+  templates and their approval status. Needs
+  `supabase/migrations/078_api_broadcast_recipients.sql`.
 - **Scheduled broadcasts.** Schedule a broadcast for a date and time
   from the last wizard step. On the broadcast page, *Start now*, *Edit*
   the time, or *Cancel schedule* until it goes out. A cancelled

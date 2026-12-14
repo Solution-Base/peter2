@@ -93,6 +93,11 @@ export interface CreateBroadcastParams {
   templateName: string;
   templateLanguage?: string | null;
   recipients: BroadcastRecipientInput[];
+  /**
+   * Save the broadcast as 'scheduled' for this time instead of sending now.
+   * The cron starts it, like one scheduled in the dashboard.
+   */
+  scheduledAt?: string | null;
 }
 
 interface PlannedRecipient {
@@ -147,6 +152,10 @@ export interface BroadcastPlan {
    * count, so the caller can tell how many more passes are needed.
    */
   remaining?: number;
+  /** Recipients saved for later: a scheduled broadcast plans none now. */
+  accepted?: number;
+  /** Set when the broadcast was created to send later. */
+  scheduledAt?: string;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -331,48 +340,26 @@ async function loadSendContext(
   };
 }
 
+interface ResolvedRecipient {
+  contactId: string;
+  phone: string;
+  params: string[];
+}
+
 /**
- * Validate + persist a broadcast, resolving each recipient to a
- * contact. Returns a plan for {@link deliverBroadcast}. Throws
- * {@link BroadcastError} on bad input / missing config / a malformed
- * template / a DB failure — nothing is sent in this phase.
+ * Turn API recipients into contacts: invalid phones are counted as
+ * rejected, the rest are found or created in a few round trips, and a
+ * contact listed twice is kept once (its first params win).
  */
-export async function createBroadcast(
+async function resolveRecipients(
   db: SupabaseClient,
   accountId: string,
   auditUserId: string,
-  params: CreateBroadcastParams
-): Promise<BroadcastPlan> {
-  const { name, templateName, recipients } = params;
-  const templateLanguage = params.templateLanguage || 'en_US';
-
-  if (!templateName) {
-    throw new BroadcastError('bad_request', "'template_name' is required", 400);
-  }
-  if (!Array.isArray(recipients) || recipients.length === 0) {
-    throw new BroadcastError(
-      'bad_request',
-      "'recipients' must be a non-empty array of { to, params? }",
-      400
-    );
-  }
-
-  // No cap on recipient count here. A broadcast larger than one
-  // delivery pass can get through no longer needs to be rejected up
-  // front: planBroadcastSend now claims every 'pending' row regardless
-  // of count, deliverBroadcast sends as many as its time budget allows
-  // and writes the rest back to 'failed', and the normal retry path
-  // picks those up from there — the same mechanism that already
-  // handles a broadcast failing partway through for any other reason.
-
-  // Meta credentials + template row (fail fast before anything is
-  // persisted or sent).
-  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
-    await loadSendContext(db, accountId, templateName, templateLanguage);
-
+  recipients: BroadcastRecipientInput[]
+): Promise<{ recipients: ResolvedRecipient[]; rejected: number }> {
   // Resolve each recipient to a contact. Invalid phones are dropped
   // (counted as rejected) rather than aborting the whole broadcast.
-  const resolved: { contactId: string; phone: string; params: string[] }[] = [];
+  const resolved: ResolvedRecipient[] = [];
   let rejected = 0;
   // Sanitize and validate first — pure, no I/O — so the contact lookup
   // sees only phones worth resolving.
@@ -430,7 +417,58 @@ export async function createBroadcast(
     return true;
   });
 
-  if (deduped.length === 0) {
+  return { recipients: deduped, rejected };
+}
+
+/**
+ * Validate + persist a broadcast, resolving each recipient to a
+ * contact. Returns a plan for {@link deliverBroadcast}. Throws
+ * {@link BroadcastError} on bad input / missing config / a malformed
+ * template / a DB failure — nothing is sent in this phase.
+ */
+export async function createBroadcast(
+  db: SupabaseClient,
+  accountId: string,
+  auditUserId: string,
+  params: CreateBroadcastParams
+): Promise<BroadcastPlan> {
+  const { name, templateName, recipients } = params;
+  const templateLanguage = params.templateLanguage || 'en_US';
+  const scheduledAt =
+    params.scheduledAt == null ? null : parseScheduleTime(params.scheduledAt);
+
+  if (!templateName) {
+    throw new BroadcastError('bad_request', "'template_name' is required", 400);
+  }
+  // A scheduled broadcast may start empty: people can be added until it goes.
+  if (!Array.isArray(recipients) || (recipients.length === 0 && !scheduledAt)) {
+    throw new BroadcastError(
+      'bad_request',
+      "'recipients' must be a non-empty array of { to, params? }",
+      400
+    );
+  }
+
+  // No cap on recipient count here. A broadcast larger than one
+  // delivery pass can get through no longer needs to be rejected up
+  // front: planBroadcastSend now claims every 'pending' row regardless
+  // of count, deliverBroadcast sends as many as its time budget allows
+  // and writes the rest back to 'failed', and the normal retry path
+  // picks those up from there — the same mechanism that already
+  // handles a broadcast failing partway through for any other reason.
+
+  // Meta credentials + template row (fail fast before anything is
+  // persisted or sent).
+  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
+    await loadSendContext(db, accountId, templateName, templateLanguage);
+
+  const { recipients: deduped, rejected } = await resolveRecipients(
+    db,
+    accountId,
+    auditUserId,
+    recipients
+  );
+  if (deduped.length === 0 && !scheduledAt) {
     throw new BroadcastError(
       'bad_request',
       'No recipients had a valid E.164 phone number',
@@ -444,7 +482,9 @@ export async function createBroadcast(
   const apiHeaderType = templateRow?.header_type;
   const apiMediaSource = templateRow?.header_media_url?.trim() || undefined;
   let apiMediaId: string | undefined;
-  if (isHeaderMediaKind(apiHeaderType) && apiMediaSource) {
+  // A scheduled broadcast keeps the URL and uploads when it starts, like
+  // one scheduled in the dashboard, so the id cannot expire while it waits.
+  if (isHeaderMediaKind(apiHeaderType) && apiMediaSource && !scheduledAt) {
     if (!isValidHttpUrl(apiMediaSource)) {
       throw new BroadcastError(
         'bad_request',
@@ -476,7 +516,8 @@ export async function createBroadcast(
       name: name || `API broadcast (${templateName})`,
       template_name: templateName,
       template_language: templateLanguage,
-      status: 'sending',
+      status: scheduledAt ? 'scheduled' : 'sending',
+      scheduled_at: scheduledAt,
       total_recipients: deduped.length,
       // The URL is kept as the re-upload source: Meta drops the id after
       // 30 days, and a retry then re-uploads from it automatically.
@@ -486,7 +527,9 @@ export async function createBroadcast(
             header_media_uploaded_at: new Date().toISOString(),
             header_media_url: apiMediaSource,
           }
-        : {}),
+        : scheduledAt && isHeaderMediaKind(apiHeaderType) && apiMediaSource
+          ? { header_media_url: apiMediaSource }
+          : {}),
     })
     .select('id, started_at')
     .single();
@@ -500,6 +543,21 @@ export async function createBroadcast(
   // retried with the exact values the caller supplied. Without this the
   // API path persisted per-recipient params nowhere at all, leaving
   // those broadcasts permanently un-retryable.
+  if (deduped.length === 0) {
+    return {
+      broadcastId: broadcast.id,
+      templateName,
+      templateLanguage,
+      phoneNumberId,
+      accessToken,
+      templateRow,
+      planned: [],
+      rejected,
+      accepted: 0,
+      ...(scheduledAt ? { scheduledAt } : {}),
+    };
+  }
+
   const { data: recipientRows, error: rErr } = await db
     .from('broadcast_recipients')
     .insert(
@@ -514,6 +572,21 @@ export async function createBroadcast(
   if (rErr || !recipientRows) {
     console.error('[broadcast-core] create recipients error:', rErr);
     throw new BroadcastError('internal', 'Failed to create broadcast', 500);
+  }
+
+  if (scheduledAt) {
+    return {
+      broadcastId: broadcast.id,
+      templateName,
+      templateLanguage,
+      phoneNumberId,
+      accessToken,
+      templateRow,
+      planned: [],
+      rejected,
+      accepted: recipientRows.length,
+      scheduledAt,
+    };
   }
 
   // Pair each inserted recipient row back to its phone/params by
@@ -543,6 +616,195 @@ export async function createBroadcast(
     planned,
     rejected,
   };
+}
+
+const MAX_SCHEDULE_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
+
+/** An ISO time in the future (within a year), as stored; else a 400. */
+function parseScheduleTime(value: unknown): string {
+  const time = typeof value === 'string' ? Date.parse(value) : NaN;
+  if (!Number.isFinite(time)) {
+    throw new BroadcastError('bad_request', "'scheduled_at' must be an ISO 8601 time", 400);
+  }
+  if (time <= Date.now()) {
+    throw new BroadcastError('bad_request', "'scheduled_at' must be in the future", 400);
+  }
+  if (time > Date.now() + MAX_SCHEDULE_AHEAD_MS) {
+    throw new BroadcastError('bad_request', "'scheduled_at' must be within a year", 400);
+  }
+  return new Date(time).toISOString();
+}
+
+/**
+ * Add people to a broadcast that already exists. A draft or scheduled one
+ * keeps them for its send. One that already went out sends to just them,
+ * as a new run of the same broadcast, so its page shows every message. One
+ * still sending is refused (409 'broadcast_busy'); try again shortly.
+ *
+ * The status read, the insert and the move to 'sending' happen under one
+ * row lock (append_broadcast_recipients), so a cron start or a retry
+ * cannot run in between.
+ */
+export async function appendBroadcastRecipients(
+  db: SupabaseClient,
+  accountId: string,
+  auditUserId: string,
+  broadcastId: string,
+  recipients: BroadcastRecipientInput[]
+): Promise<{ status: 'queued' | 'sending'; accepted: number; rejected: number; plan: BroadcastPlan | null }> {
+  if (!Array.isArray(recipients) || recipients.length === 0) {
+    throw new BroadcastError(
+      'bad_request',
+      "'recipients' must be a non-empty array of { to, params? }",
+      400
+    );
+  }
+  await readOwnBroadcast(db, accountId, broadcastId);
+  const { recipients: resolved, rejected } = await resolveRecipients(
+    db,
+    accountId,
+    auditUserId,
+    recipients
+  );
+  if (resolved.length === 0) {
+    throw new BroadcastError('bad_request', 'No recipients had a valid E.164 phone number', 400);
+  }
+
+  const { data, error } = await db.rpc('append_broadcast_recipients', {
+    p_account_id: accountId,
+    p_broadcast_id: broadcastId,
+    p_rows: resolved.map((r) => ({ contact_id: r.contactId, params: r.params })),
+  });
+  if (error) {
+    console.error('[broadcast-core] append recipients error:', error);
+    throw new BroadcastError('internal', 'Failed to add recipients', 500);
+  }
+  const result = (Array.isArray(data) ? data[0] : data) as {
+    result?: string;
+    run_started_at?: string | null;
+  } | null;
+  if (result?.result === 'not_found') {
+    throw new BroadcastError('not_found', 'Broadcast not found', 404);
+  }
+  if (result?.result === 'busy') {
+    throw new BroadcastError(
+      'broadcast_busy',
+      'This broadcast is still sending. Add these recipients again when it has finished.',
+      409
+    );
+  }
+  if (result?.result === 'queued') {
+    return { status: 'queued', accepted: resolved.length, rejected, plan: null };
+  }
+  if (result?.result !== 'sending') {
+    throw new BroadcastError('internal', 'Failed to add recipients', 500);
+  }
+  // This call opened the run, so it must also close it on every path, or
+  // the broadcast reads 'sending' forever and refuses later additions.
+  // The run's own start time guards each close, as deliverBroadcast does.
+  const runStartedAt = result.run_started_at ?? null;
+  let plan: BroadcastPlan;
+  try {
+    plan = await planBroadcastSend(db, accountId, broadcastId);
+  } catch (e) {
+    await db
+      .from('broadcast_recipients')
+      .update({
+        status: 'failed',
+        error_message: e instanceof Error ? e.message : 'Could not start the broadcast',
+      })
+      .eq('broadcast_id', broadcastId)
+      .eq('status', 'pending');
+    await finalizeBroadcastStatus(db, broadcastId, 0, true, runStartedAt);
+    throw e;
+  }
+  if (plan.planned.length === 0) {
+    await finalizeBroadcastStatus(db, broadcastId, 0, true, runStartedAt);
+    return { status: 'sending', accepted: resolved.length, rejected, plan: null };
+  }
+  return { status: 'sending', accepted: resolved.length, rejected, plan };
+}
+
+/**
+ * Make a draft or scheduled broadcast's recipients exactly this list, so a
+ * caller can keep a scheduled send in step with its own list. Refused once
+ * the broadcast has started (409).
+ */
+export async function replaceBroadcastRecipients(
+  db: SupabaseClient,
+  accountId: string,
+  auditUserId: string,
+  broadcastId: string,
+  recipients: BroadcastRecipientInput[]
+): Promise<{ accepted: number; rejected: number }> {
+  if (!Array.isArray(recipients)) {
+    throw new BroadcastError('bad_request', "'recipients' must be an array of { to, params? }", 400);
+  }
+  await readOwnBroadcast(db, accountId, broadcastId);
+  const { recipients: resolved, rejected } = recipients.length
+    ? await resolveRecipients(db, accountId, auditUserId, recipients)
+    : { recipients: [], rejected: 0 };
+
+  const { data, error } = await db.rpc('replace_broadcast_recipients', {
+    p_account_id: accountId,
+    p_broadcast_id: broadcastId,
+    p_rows: resolved.map((r) => ({ contact_id: r.contactId, params: r.params })),
+  });
+  if (error) {
+    console.error('[broadcast-core] replace recipients error:', error);
+    throw new BroadcastError('internal', 'Failed to replace recipients', 500);
+  }
+  if (data === 'not_found') throw new BroadcastError('not_found', 'Broadcast not found', 404);
+  if (data === 'started') {
+    throw new BroadcastError('conflict', 'This broadcast has already started, so its recipients cannot be replaced.', 409);
+  }
+  if (data !== 'replaced') throw new BroadcastError('internal', 'Failed to replace recipients', 500);
+  return { accepted: resolved.length, rejected };
+}
+
+/**
+ * Move a draft or scheduled broadcast to a new time, or with null take it
+ * off the schedule (back to draft). The compare-and-set on status keeps a
+ * broadcast the cron has just started from being moved.
+ */
+export async function rescheduleBroadcast(
+  db: SupabaseClient,
+  accountId: string,
+  broadcastId: string,
+  scheduledAt: unknown
+): Promise<{ status: 'draft' | 'scheduled'; scheduled_at: string | null }> {
+  const time = scheduledAt === null ? null : parseScheduleTime(scheduledAt);
+  await readOwnBroadcast(db, accountId, broadcastId);
+  const { data, error } = await db
+    .from('broadcasts')
+    .update({ status: time ? 'scheduled' : 'draft', scheduled_at: time, updated_at: new Date().toISOString() })
+    .eq('id', broadcastId)
+    .eq('account_id', accountId)
+    .in('status', ['draft', 'scheduled'])
+    .select('id');
+  if (error) {
+    console.error('[broadcast-core] reschedule error:', error);
+    throw new BroadcastError('internal', 'Failed to change the schedule', 500);
+  }
+  if (!data || data.length === 0) {
+    throw new BroadcastError('conflict', 'This broadcast has already started, so its time cannot change.', 409);
+  }
+  return { status: time ? 'scheduled' : 'draft', scheduled_at: time };
+}
+
+/** 404 unless the broadcast belongs to this account. */
+async function readOwnBroadcast(db: SupabaseClient, accountId: string, broadcastId: string) {
+  const { data, error } = await db
+    .from('broadcasts')
+    .select('id')
+    .eq('id', broadcastId)
+    .eq('account_id', accountId)
+    .maybeSingle();
+  if (error) {
+    console.error('[broadcast-core] read broadcast error:', error);
+    throw new BroadcastError('internal', 'Failed to read broadcast', 500);
+  }
+  if (!data) throw new BroadcastError('not_found', 'Broadcast not found', 404);
 }
 
 /** A failed recipient row joined to its contact, as read for a retry. */

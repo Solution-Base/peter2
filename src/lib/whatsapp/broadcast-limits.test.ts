@@ -31,6 +31,7 @@ const ROUTES_WITH_MAX_DURATION = [
   'src/app/api/broadcasts/cron/route.ts',
   'src/app/api/v1/broadcasts/route.ts',
   'src/app/api/v1/broadcasts/[id]/retry/route.ts',
+  'src/app/api/v1/broadcasts/[id]/recipients/route.ts',
 ];
 
 function readMaxDurationLiteral(relPath: string): number {

@@ -292,11 +292,82 @@ before creating the broadcast frees its key, so you can retry it.
 | `409` | `request_in_progress` | The first request with this key is still running. Retry shortly. |
 | `422` | `idempotency_key_reused` | The key was already used with a different request body. |
 
+#### Sending later (`scheduled_at`)
+
+Add `"scheduled_at": "2026-12-24T02:00:00Z"` (any ISO 8601 time in the
+next year) to save the broadcast as `scheduled` instead of sending now.
+`recipients` may then be empty, so you can create it first and add
+people as they come. It starts at that time like one scheduled in the
+dashboard, and is refused (back to draft) if it would start more than
+`BROADCAST_MAX_LATE_HOURS` late. A scheduled broadcast that still has no
+recipients at its time ends as `failed`, so clear its time first (see
+`PATCH` below). The response has `"status": "scheduled"` and
+`"scheduled_at"`.
+
 ### `GET /api/v1/broadcasts/{id}`
 
 Broadcast status + counts. Scope: `broadcasts:send`. `status` moves
-`sending` → `sent`; `delivered_count` / `read_count` keep climbing as
-Meta delivery webhooks arrive. `404` for another account's broadcast.
+`sending` → `sent` (`draft` or `scheduled` before it starts);
+`delivered_count` / `read_count` keep climbing as Meta delivery
+webhooks arrive. `404` for another account's broadcast.
+
+### `PATCH /api/v1/broadcasts/{id}`
+
+Move a `draft` or `scheduled` broadcast to a new time, or take it off
+the schedule. Scope: `broadcasts:send`.
+
+```json
+{ "scheduled_at": "2026-12-24T02:00:00Z" }
+```
+
+`null` makes it a `draft`, which keeps its recipients and never starts
+on its own. `409 conflict` once it has started.
+
+### `POST /api/v1/broadcasts/{id}/recipients`
+
+Add people to a broadcast that already exists. Scope:
+`broadcasts:send`. Body: `{ "recipients": [{ "to", "params" }] }`, the
+same shape as when creating one.
+
+- A `draft` or `scheduled` broadcast keeps them for its send
+  (`"status": "queued"`).
+- A `sent` or `failed` broadcast sends to just them right away, as a new
+  run of the same broadcast (`"status": "sending"`), so one broadcast
+  page shows everyone who got that message.
+- `409 broadcast_busy` while it is still sending its last run. Send the
+  same request again shortly.
+
+Someone added twice gets the message twice. Response (202):
+`{ "data": { "broadcast_id", "status", "accepted", "rejected" } }`.
+
+### `PUT /api/v1/broadcasts/{id}/recipients`
+
+Make a `draft` or `scheduled` broadcast's people exactly this list. An
+empty list clears it. Scope: `broadcasts:send`. `409 conflict` once it
+has started. Response (200):
+`{ "data": { "broadcast_id", "status": "replaced", "accepted", "rejected" } }`.
+
+### `GET /api/v1/templates`
+
+The account's message templates, so you can check that the one you
+send with exists and Meta approved it. Scope: `broadcasts:send`.
+Optional filters: `?name=ticket_ready&language=id`.
+
+```json
+{
+  "data": [
+    {
+      "name": "ticket_ready",
+      "language": "id",
+      "category": "Utility",
+      "status": "APPROVED",
+      "rejection_reason": null,
+      "body_text": "Halo {{1}}, tiket Anda untuk {{2}} sudah siap: {{3}}",
+      "variables": 3
+    }
+  ]
+}
+```
 
 ### `POST /api/v1/broadcasts/{id}/retry`
 
