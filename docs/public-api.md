@@ -435,6 +435,32 @@ instead of a URL. The URL must be `http(s)`. Either one is saved onto the
 broadcast, so you are only asked once. Broadcasts sent since media URLs started being recorded
 never hit this.
 
+## Connecting an app in one click
+
+Instead of an admin copying a key, an app can ask for one. Its origin
+must be listed in `CONNECT_REDIRECT_ORIGINS`.
+
+1. Make a random `code_verifier` (43–128 characters of `A-Z a-z 0-9 - . _ ~`)
+   and its `code_challenge` = base64url(SHA-256(verifier)), no padding.
+2. Send the admin's browser to
+   `/connect?client_name=…&redirect_uri=…&state=…&code_challenge=…&code_challenge_method=S256`.
+   They sign in if needed and press *Allow* (admins only).
+3. peter2 returns the browser to `redirect_uri?code=…&state=…`, or
+   `?error=access_denied&state=…` on *Cancel*. Check `state`.
+4. From your server, within 10 minutes, swap the code once:
+
+```bash
+curl -X POST https://your-crm.example.com/api/v1/connect/token \
+  -H "Content-Type: application/json" \
+  -d '{ "code": "…", "code_verifier": "…", "redirect_uri": "…" }'
+# → 200 { "data": { "api_key": "wacrm_live_…", "scopes": ["broadcasts:send"],
+#                    "account": { "id": "…", "name": "…" } } }
+```
+
+`400 invalid_grant` for a wrong, used or expired code or verifier. The
+key appears under Settings, API keys with the `client_name` as its
+name; revoke it there to disconnect.
+
 ## Pagination
 
 Every list endpoint pages the same way. Request a page size with

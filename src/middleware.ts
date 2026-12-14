@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { safeNextPath } from '@/lib/auth/next-path'
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request })
@@ -55,17 +56,23 @@ export async function middleware(request: NextRequest) {
       url.pathname = `/join/${encodeURIComponent(inviteToken)}`
       url.search = ''
     } else {
-      url.pathname = '/inbox'
-      url.search = ''
+      const next = safeNextPath(request.nextUrl.searchParams.get('next'))
+      url.pathname = next ? next.split('?')[0] : '/inbox'
+      url.search = next && next.includes('?') ? next.slice(next.indexOf('?')) : ''
     }
     return withRefreshedCookies(NextResponse.redirect(url))
   }
 
   // Protected pages - redirect to login if not authenticated
-  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/settings']
+  const protectedPaths = ['/dashboard', '/inbox', '/contacts', '/pipelines', '/broadcasts', '/automations', '/settings', '/templates', '/connect']
   if (!user && protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
+    url.search = ''
+    // Links from another app (connect, a filled-in template) must
+    // survive the sign-in, or the admin lands on the inbox instead.
+    const next = safeNextPath(`${request.nextUrl.pathname}${request.nextUrl.search}`)
+    if (next) url.searchParams.set('next', next)
     return withRefreshedCookies(NextResponse.redirect(url))
   }
 

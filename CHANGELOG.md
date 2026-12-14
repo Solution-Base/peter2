@@ -24,6 +24,11 @@ and polish.
 
 ### Added
 
+- **Connect another app in one click.** An app listed in
+  `CONNECT_REDIRECT_ORIGINS` (for example Ekklesia) can send an admin to
+  `/connect`; pressing *Allow* gives that app a send-only API key
+  without anyone copying it. Needs
+  `supabase/migrations/079_api_connect_codes.sql`.
 - **API: schedule broadcasts and add people later.** `POST
   /api/v1/broadcasts` takes `scheduled_at`; `PATCH
   /api/v1/broadcasts/{id}` moves or cancels the time; `POST` and `PUT
