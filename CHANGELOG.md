@@ -96,6 +96,9 @@ and polish.
 - The browser Back button closes an open chat (mobile) or dialog/sheet.
 - Numbers saved as `08…` are sent as `628…`. Set `DEFAULT_COUNTRY_CODE`
   to change the assumed country code (default `62`).
+- Contact CSV imports run on the server, so closing the window no
+  longer stops one partway. Needs
+  `supabase/migrations/080_contact_imports.sql`.
 
 ### Fixed
 

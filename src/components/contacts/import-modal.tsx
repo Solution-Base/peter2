@@ -6,12 +6,7 @@ import { Input } from '@/components/ui/input';
 import { TagMultiSelect } from '@/components/ui/tag-multi-select';
 import { createClient } from '@/lib/supabase/client';
 import { useAuth } from '@/hooks/use-auth';
-import {
-  dedupeByPhone,
-  isUniqueViolation,
-  normalizeKey,
-  phoneLookupKeys,
-} from '@/lib/contacts/dedupe';
+import { dedupeByPhone } from '@/lib/contacts/dedupe';
 import {
   parseContactCsv,
   parseContactRows,
@@ -20,27 +15,12 @@ import {
   type ParsedContactRows,
 } from '@/lib/contacts/parse-contact-csv';
 import type { ContactWorkbook } from '@/lib/contacts/read-contact-workbook';
-import {
-  assignImportedContactTags,
-  resolveImportTagIds,
-  type ContactTagAssignment,
-} from '@/lib/contacts/resolve-import-tags';
-import { saveImportedCustomValues } from '@/lib/contacts/import-custom-values';
-import { planContactImport } from '@/lib/contacts/import-merge';
-import {
-  emptyReport,
-  type ImportReport,
-  type ReportRow,
-} from '@/lib/contacts/import-report';
+import { resolveImportTagIds } from '@/lib/contacts/resolve-import-tags';
+import type { ImportReport, ReportRow } from '@/lib/contacts/import-report';
+import type { ImportResult } from '@/lib/contacts/import-contacts';
 import { ImportReportDetails } from '@/components/contacts/import-report-details';
-import {
-  chunkIds,
-  fetchAllRows,
-  INSERT_BATCH_SIZE,
-  withRetry,
-} from '@/lib/supabase/batching';
+import { fetchAllRows, withRetry } from '@/lib/supabase/batching';
 import { cn } from '@/lib/utils';
-import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
 import { toMetaPhone } from '@/lib/whatsapp/phone-utils';
 import { fetchDefaultCountryCode } from '@/lib/whatsapp/phone-format';
 import { PhoneCountryWarning } from '@/components/phone-country-warning';
@@ -437,472 +417,85 @@ export function ImportModal({
       !countryCode
     )
       return;
-    const totalContacts = importRows.length;
     setImporting(true);
-    setProgress({ stage: 'checking', done: 0, total: totalContacts });
-
-    // Declared outside the try block on purpose: a large import is
-    // dozens to hundreds of sequential requests, and if one fails
-    // partway through, the catch block below still needs to report
-    // what actually happened rather than lose it behind a generic
-    // error toast — rows already written to the DB shouldn't vanish
-    // from the summary just because a later request timed out.
-    const report = emptyReport();
-    report.skipped.push(...inFileDropped);
-    let tagsAssigned = 0;
-    let skippedNames: string[] = [];
-    const toRow = (row: { phone: string; name?: string }): ReportRow => ({
-      phone: row.phone,
-      name: row.name,
-    });
-    const messageOf = (err: unknown): string =>
-      err instanceof Error
-        ? err.message
-        : typeof err === 'object' && err && 'message' in err
-          ? String((err as { message: unknown }).message)
-          : t('toastError');
+    setProgress({ stage: 'checking', done: 0, total: importRows.length });
 
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) throw new Error('Not authenticated');
-      if (!accountId)
-        throw new Error('Your profile is not linked to an account.');
+      // The server does the import, so it finishes even if this window is
+      // closed; this only follows its progress.
+      const start = await fetch('/api/contacts/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rows: importRows, skipped: inFileDropped }),
+      });
+      const started = await start.json().catch(() => ({}));
+      if (!start.ok) throw new Error(started.error || t('toastError'));
 
-      const unique = importRows;
-
-      // 1) Find which of these numbers this account already has, matched
-      //    on the generated `phone_normalized` column (migration 022).
-      //
-      //    Looked up by the imported phones rather than by reading the
-      //    whole contacts table: that read was unbounded and PostgREST
-      //    caps a response at 1000 rows, so on a larger account it
-      //    silently reported existing contacts as new. The cost is now
-      //    proportional to the file, not to the account.
-      // A contact is checked once all alternate spellings of its number have been looked up.
-      const contactsByKey = new Map<string, { remaining: number }[]>();
-      let checked = 0;
-      for (const row of unique) {
-        const keys = phoneLookupKeys(row.phone, countryCode).filter(Boolean);
-        const contact = { remaining: keys.length };
-        if (!keys.length) checked++;
-        for (const key of keys) {
-          const contacts = contactsByKey.get(key);
-          if (contacts) contacts.push(contact);
-          else contactsByKey.set(key, [contact]);
-        }
-      }
-      const existingByPhone = new Map<
-        string,
-        { id: string; name: string | null }
-      >();
-      // Short URLs and a patient retry: a long filter that works once can
-      // still get dropped on the next request.
-      const lookupChunks = chunkIds([...contactsByKey.keys()], 1500);
-      for (let i = 0; i < lookupChunks.length; i++) {
-        const slice = lookupChunks[i];
-        const { data: existingRows, error } = await withRetry(
-          () =>
-            supabase
-              .from('contacts')
-              .select('id, phone_normalized, name')
-              .eq('account_id', accountId)
-              .in('phone_normalized', slice),
-          { attempts: 5 }
-        );
-        // Unlike the writes below, a failed lookup isn't safe to just
-        // shrug off: silently treating "couldn't check" as "not found"
-        // would attempt to insert rows that already exist. Retried a
-        // few times above; if it's still failing, stop and report what
-        // happened rather than risk misclassifying the rest of the file.
-        if (error) {
-          throw new Error(
-            `Couldn't look up existing contacts (batch ${i + 1} of ${lookupChunks.length}): ${error.message}`
-          );
-        }
-        for (const r of (existingRows ?? []) as {
-          id: string;
-          phone_normalized: string | null;
-          name: string | null;
-        }[]) {
-          if (r.phone_normalized) {
-            for (const key of phoneLookupKeys(r.phone_normalized, countryCode))
-              existingByPhone.set(key, { id: r.id, name: r.name });
-          }
-        }
-        for (const key of slice) {
-          for (const contact of contactsByKey.get(key) ?? []) {
-            contact.remaining--;
-            if (contact.remaining === 0) checked++;
-          }
-        }
-        setProgress({
-          stage: 'checking',
-          done: checked,
-          total: totalContacts,
-        });
+      let done: ImportResult | null = null;
+      while (!done) {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        const res = await fetch(`/api/contacts/import/${started.id}`);
+        // A missed poll is not a failed import: the server keeps going.
+        if (!res.ok) continue;
+        const job = await res.json();
+        if (job.status === 'stopped') throw new Error(t('toastError'));
+        if (job.status === 'done') done = job.result;
+        else if (job.progress) setProgress(job.progress);
       }
 
-      // A number already on file is no longer dropped on the floor. The
-      // row is treated as newer information about a contact we already
-      // have — see planContactImport for the rules.
-      const { toInsert, toMerge, duplicateRows } = planContactImport(
-        unique,
-        existingByPhone
-      );
-      const existingTagsById = new Map<string, string[]>();
-      for (const ids of chunkIds(toMerge.map((row) => row.id))) {
-        const result = await fetchAllRows<{
-          contact_id: string;
-          tag_id: string;
-        }>((from, to) =>
-          supabase
-            .from('contact_tags')
-            .select('contact_id, tag_id')
-            .in('contact_id', ids)
-            .order('id')
-            .range(from, to)
-        );
-        if (result.error) throw result.error;
-        for (const row of result.rows) {
-          const tag = availableTags.find((tag) => tag.id === row.tag_id);
-          if (tag)
-            existingTagsById.set(row.contact_id, [
-              ...(existingTagsById.get(row.contact_id) ?? []),
-              tag.name,
-            ]);
-        }
-      }
-      report.skipped.push(
-        ...duplicateRows.map((row) => ({
-          ...toRow(row),
-          reason: 'nothing_new' as const,
-        }))
-      );
-
-      // 2) Resolve tag names → ids (admin+ may auto-create missing tags).
-      //    Skip the round-trip when the import carries no tag names.
-      //    Merge rows count here too: their tags are the whole point.
-      const allTagNames = [
-        ...toInsert.flatMap((row) => row.tagNames),
-        ...toMerge.flatMap((m) => m.row.tagNames),
-      ];
-      let tagIdByKey = new Map<string, string>();
-      if (allTagNames.length > 0) {
-        setProgress({ stage: 'tags', done: 0 });
-        ({ tagIdByKey, skippedNames } = await withRetry(() =>
-          resolveImportTagIds(supabase, {
-            accountId,
-            userId: user.id,
-            tagNames: allTagNames,
-            canCreateTags: canEditSettings,
-          })
-        ));
-      }
-
-      const tagAssignments: ContactTagAssignment[] = [];
-      const rowByContactId = new Map<string, ParsedContactRow>();
-      const queueValues = (contactId: string, row: ParsedContactRow) => {
-        if (row.tagNames.length)
-          tagAssignments.push({ contactId, tagNames: row.tagNames });
-        rowByContactId.set(contactId, row);
-      };
-
-      // Total units of work across both phases, for the progress
-      // indicator — otherwise a multi-thousand-row import just shows a
-      // spinner for however long it takes, indistinguishable from
-      // being stuck.
-      let doneWork = duplicateRows.length;
-      setProgress({ stage: 'adding', done: doneWork, total: totalContacts });
-
-      // 3) Batch insert the genuinely-new rows in chunks. The DB
-      //    unique index is the backstop: a 23505 (race, or a format
-      //    that normalizes equal) counts as skipped, not failed.
-      //    Each chunk (and each per-row fallback) is retried a few
-      //    times on transient failures before giving up — see
-      //    withRetry. This is safe to retry because a repeat of an
-      //    already-succeeded insert just comes back as a 23505.
-      const chunkSize = INSERT_BATCH_SIZE;
-
-      for (let i = 0; i < toInsert.length; i += chunkSize) {
-        const chunk = toInsert
-          .slice(i, i + chunkSize)
-          .sort((a, b) => a.phone.localeCompare(b.phone));
-        await prepareContactPhones(
-          supabase,
-          accountId,
-          chunk.map((row) => row.phone),
-          countryCode
-        );
-        const rows = chunk.map((row) => ({
-          user_id: user.id,
-          account_id: accountId,
-          phone: row.phone,
-          phone_conversion: row.phone_conversion ?? null,
-          name: row.name || null,
-          email: row.email || null,
-          company: row.company || null,
-        }));
-
-        let data: { id: string; phone_normalized: string }[] | null = null;
-        let error: { message: string } | null = null;
-        try {
-          ({ data, error } = await withRetry(() =>
-            supabase
-              .from('contacts')
-              .insert(rows)
-              .select('id, phone_normalized')
-          ));
-        } catch (err) {
-          error = err instanceof Error ? err : new Error(String(err));
-        }
-
-        if (error) {
-          // Retry individually so one bad/duplicate row doesn't sink
-          // the whole chunk.
-          for (let j = 0; j < rows.length; j++) {
-            const row = rows[j];
-            const source = chunk[j];
-            let singleData: { id: string } | null = null;
-            let singleErr: unknown = null;
-            try {
-              ({ data: singleData, error: singleErr } = await withRetry(() =>
-                supabase.from('contacts').insert(row).select('id').single()
-              ));
-            } catch (err) {
-              singleErr = err;
-            }
-
-            if (!singleErr && singleData) {
-              report.imported.push(toRow(source));
-              queueValues(singleData.id, source);
-            } else if (isUniqueViolation(singleErr)) {
-              report.skipped.push({
-                ...toRow(source),
-                reason: 'already_exists',
-              });
-            } else {
-              report.failed.push({
-                ...toRow(source),
-                error: messageOf(singleErr),
-              });
-            }
-          }
-        } else {
-          const sourceByPhone = new Map(
-            chunk.map((row) => [toMetaPhone(row.phone, countryCode), row])
-          );
-          for (const inserted of data ?? []) {
-            const source = sourceByPhone.get(inserted.phone_normalized);
-            if (!source)
-              throw new Error(
-                'Could not match an imported contact to its source row'
-              );
-            report.imported.push(toRow(source));
-            queueValues(inserted.id, source);
-          }
-        }
-
-        doneWork += chunk.length;
-        setProgress({ stage: 'adding', done: doneWork, total: totalContacts });
-      }
-      setProgress({ stage: 'updating', done: doneWork, total: totalContacts });
-
-      // 3b) Apply the merge rows. Tags go through the same assignment
-      //     path as new contacts — it upserts with ignoreDuplicates, so a
-      //     tag the contact already carries is a no-op rather than an
-      //     error. Only the rename needs a write of its own.
-      //
-      //     Renames run a few at a time rather than all at once: this is
-      //     one UPDATE per contact (PostgREST has no bulk update by id
-      //     with differing values), and firing hundreds in parallel from
-      //     the browser just queues them behind the connection limit.
-      const RENAME_CONCURRENCY = 10;
-      const renames = toMerge.filter((m) => m.rename !== null);
-      const renameFailures = new Set<string>();
-
-      for (let i = 0; i < renames.length; i += RENAME_CONCURRENCY) {
-        const batch = renames.slice(i, i + RENAME_CONCURRENCY);
-        const results = await Promise.all(
-          batch.map((m) =>
-            withRetry(() =>
-              supabase
-                .from('contacts')
-                .update({ name: m.rename })
-                .eq('id', m.id)
-                .eq('account_id', accountId)
-            ).catch((err) => ({
-              error: err instanceof Error ? err : new Error(String(err)),
-            }))
-          )
-        );
-        for (let k = 0; k < results.length; k++) {
-          const renameError = results[k].error;
-          if (renameError) {
-            report.failed.push({
-              ...toRow(batch[k].row),
-              error: t('detailRenameFailed', { error: messageOf(renameError) }),
-            });
-            renameFailures.add(batch[k].id);
-          }
-        }
-        doneWork += batch.length;
-        setProgress({
-          stage: 'updating',
-          done: doneWork,
-          total: totalContacts,
-        });
-      }
-
-      for (const m of toMerge) {
-        queueValues(m.id, m.row);
-      }
-      // Merge rows that only needed tags (no rename) never went through
-      // the rename loop above, so progress hasn't counted them yet.
-      doneWork += toMerge.length - renames.length;
-      setProgress({ stage: 'updating', done: doneWork, total: totalContacts });
-
-      // 4) Wire tags onto the contacts we just created or merged. A failure
-      //    here must not mask a successful contact import; the contacts
-      //    it hit are listed in the report.
-      setProgress({ stage: 'linking', done: 0 });
-      const assigned = await assignImportedContactTags(
-        supabase,
-        tagAssignments,
-        tagIdByKey
-      );
-      tagsAssigned = assigned.assigned;
-      for (const [contactId, error] of assigned.failed) {
-        const row = rowByContactId.get(contactId);
-        if (row) {
-          report.tagFailed.push({ ...toRow(row), tags: row.tagNames, error });
-        }
-      }
+      const { report, tagsAssigned } = done;
       if (report.tagFailed.length > 0) {
+        toast.warning(t('toastTagsWarning', { count: report.tagFailed.length }));
+      }
+      if (report.customFieldFailed.length > 0) {
         toast.warning(
-          t('toastTagsWarning', { count: report.tagFailed.length })
+          t('customFieldsWarning', { count: report.customFieldFailed.length })
         );
       }
-
-      setProgress({ stage: 'fields', done: 0 });
-      const custom = await saveImportedCustomValues(
-        supabase,
-        Array.from(rowByContactId, ([contactId, row]) => ({
-          contactId,
-          values: row.customValues ?? {},
-        }))
-      );
-      const namesByFieldId = new Map(
-        customFields.map((field) => [field.id, field.field_name])
-      );
-      const customFieldNames = (contactId: string) =>
-        (custom.saved.get(contactId) ?? [])
-          .map((id) => namesByFieldId.get(id))
-          .filter((name): name is string => Boolean(name));
-      for (const [contactId, error] of custom.failed) {
-        report.customFieldFailed.push({
-          ...toRow(rowByContactId.get(contactId)!),
-          error,
-        });
-      }
-      if (custom.failed.size)
-        toast.warning(t('customFieldsWarning', { count: custom.failed.size }));
-      const importedByPhone = new Map(
-        report.imported.map((row) => [normalizeKey(row.phone), row])
-      );
-      for (const [contactId, row] of rowByContactId) {
-        const imported = importedByPhone.get(normalizeKey(row.phone));
-        if (imported) imported.customFields = customFieldNames(contactId);
-      }
-
-      // Counted once per row touched, whether it was renamed, re-tagged
-      // or both — the summary reports rows, not writes. A row whose only
-      // contribution was a rename that failed is reported as failed, not
-      // updated, so the two counts never describe the same row. A row
-      // that changed nothing (name the same, every tag already on the
-      // contact) is skipped, not updated.
-      for (const m of toMerge) {
-        const renameFailed = renameFailures.has(m.id);
-        const renamed = m.rename !== null && !renameFailed;
-        const tagged = assigned.contactIds.has(m.id);
-        const fieldsSaved = custom.saved.has(m.id);
-        if (!renamed && !tagged && !fieldsSaved) {
-          const reported =
-            renameFailed ||
-            assigned.failed.has(m.id) ||
-            custom.failed.has(m.id);
-          if (!reported) {
-            report.skipped.push({ ...toRow(m.row), reason: 'nothing_new' });
-          }
-          continue;
-        }
-        report.updated.push({
-          ...toRow(m.row),
-          existingTags: existingTagsById.get(m.id),
-          customFields: customFieldNames(m.id),
-          rename: renamed
-            ? { from: m.previousName, to: m.rename as string }
-            : undefined,
-          tags: tagged ? m.row.tagNames : undefined,
-        });
-      }
-
-      setProgress(null);
-      report.skippedTags = skippedNames;
-      setResult({ report, tagsAssigned, partial: false });
       const imported = report.imported.length;
       const updated = report.updated.length;
-      const skipped = report.skipped.length;
-      const failed = report.failed.length;
-      if (imported > 0) {
-        toast.success(t('toastImported', { count: imported }));
+      // Either path changed contacts the list is showing.
+      if (imported > 0 || updated > 0) onImported();
+
+      if (done.partial) {
+        toast.error(done.error || t('toastError'));
+        // Rows saved before the failure are real, so show them; re-running
+        // the same file picks up the rest.
+        if (
+          imported +
+            updated +
+            report.skipped.length +
+            report.failed.length +
+            report.tagFailed.length +
+            report.customFieldFailed.length >
+          0
+        ) {
+          setResult({ report, tagsAssigned, partial: true });
+        }
+        return;
       }
-      if (updated > 0) {
-        toast.success(t('toastUpdated', { count: updated }));
-      }
-      // Either path changed contacts the list is showing, so refresh on
-      // an update-only import too — otherwise merged tags and renames
-      // stay invisible until a reload.
-      if (imported > 0 || updated > 0) {
-        onImported();
-      }
+
+      setResult({ report, tagsAssigned, partial: false });
+      if (imported > 0) toast.success(t('toastImported', { count: imported }));
+      if (updated > 0) toast.success(t('toastUpdated', { count: updated }));
       if (tagsAssigned > 0) {
         toast.success(t('toastTagsAssigned', { count: tagsAssigned }));
       }
+      const skippedNames = report.skippedTags;
       if (skippedNames.length > 0) {
         const sample = skippedNames.slice(0, 3).join(', ');
         const more =
           skippedNames.length > 3 ? ` (+${skippedNames.length - 3} more)` : '';
         toast.info(t('toastTagsSkipped', { sample, more }));
       }
-      if (skipped > 0) {
-        toast.info(t('toastSkipped', { count: skipped }));
+      if (report.skipped.length > 0) {
+        toast.info(t('toastSkipped', { count: report.skipped.length }));
       }
-      if (failed > 0) {
-        toast.error(t('toastFailed', { count: failed }));
+      if (report.failed.length > 0) {
+        toast.error(t('toastFailed', { count: report.failed.length }));
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t('toastError');
-      toast.error(message);
-      // Rows already written to the DB before the failure are real —
-      // matching on phone means they won't be re-created on a retry,
-      // so hiding them here would just make a partial import look like
-      // a total failure. Show what happened and let the user re-run
-      // the same file to pick up the rest.
-      if (
-        report.imported.length +
-          report.updated.length +
-          report.skipped.length +
-          report.failed.length +
-          report.tagFailed.length +
-          report.customFieldFailed.length >
-        0
-      ) {
-        report.skippedTags = skippedNames;
-        setResult({ report, tagsAssigned, partial: true });
-      }
+      toast.error(err instanceof Error ? err.message : t('toastError'));
     } finally {
       setProgress(null);
       setImporting(false);
