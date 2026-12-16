@@ -2,7 +2,7 @@
 // /api/v1/broadcasts/{id}/recipients (scope: broadcasts:send)
 //
 // POST — add people to a broadcast that already exists.
-//   Body: { "recipients": [{ "to": "+6281234567890", "params": ["Ana"] }] }
+//   Body: { "recipients": [{ "to": "+6281234567890", "params": ["Ana"], "name": "Ana" }] }
 //   A draft or scheduled broadcast keeps them for its send
 //   (status "queued"). One that already went out sends to just them,
 //   as a new run of the same broadcast (status "sending"); poll
@@ -96,6 +96,7 @@ async function readRecipients(
   return list.map((r) => ({
     to: typeof r?.to === 'string' ? r.to : '',
     params: Array.isArray(r?.params) ? r.params : undefined,
+    name: typeof r?.name === 'string' ? r.name : undefined,
   }));
 }
 

@@ -11,7 +11,7 @@
 //                                            // (no hard cap — what one
 //                                            // pass can't send is retried
 //                                            // via the retry endpoint)
-//       { "to": "+14155550123", "params": ["Jane"] },
+//       { "to": "+14155550123", "params": ["Jane"], "name": "Jane" },
 //       { "to": "+14155550124" }
 //     ],
 //     "scheduled_at": "2026-12-24T09:00:00Z" // optional: send later.
@@ -22,8 +22,9 @@
 //                                            // /api/v1/broadcasts/{id}/recipients
 //   }
 //
-// The broadcast + its recipient rows are persisted synchronously, then
-// the Meta fan-out runs in `after()` so the request returns fast. Poll
+// "name" is optional and saved on a contact this creates. The broadcast
+// is saved the same way the dashboard wizard saves one (createBroadcast),
+// then the Meta fan-out runs in `after()` so the request returns fast. Poll
 // `GET /api/v1/broadcasts/{id}` for progress.
 //
 // Optional header `Idempotency-Key`: a retry with the same key and body
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
 
     const auditUserId = await resolveAuditUserId(ctx.supabase, ctx.accountId);
 
-    const plan = await createBroadcast(ctx.supabase, ctx.accountId, auditUserId, {
+    const created = await createBroadcast(ctx.supabase, ctx.accountId, auditUserId, {
       name: typeof body.name === 'string' ? body.name : null,
       templateName,
       templateLanguage:
@@ -130,10 +131,10 @@ export async function POST(request: Request) {
       recipients: recipients.map((r) => ({
         to: typeof r?.to === 'string' ? r.to : '',
         params: Array.isArray(r?.params) ? r.params : undefined,
+        name: typeof r?.name === 'string' ? r.name : undefined,
       })),
       scheduledAt: body.scheduled_at == null ? null : (body.scheduled_at as string),
     });
-    const scheduledAt = plan.scheduledAt ?? null;
 
     // The broadcast exists now: a retry must get it back, not a new one.
     releaseKey = null;
@@ -141,16 +142,16 @@ export async function POST(request: Request) {
     // Fan out after the response is sent. Uses the same service-role
     // client — no request-scoped auth needed for the Meta calls or
     // the account-scoped row updates.
-    if (!scheduledAt) after(() => deliverBroadcast(ctx.supabase, plan));
+    const plan = created.plan;
+    if (plan) after(() => deliverBroadcast(ctx.supabase, plan));
 
-    const accepted = scheduledAt ? plan.accepted ?? 0 : plan.planned.length;
     const payload = {
-      broadcast_id: plan.broadcastId,
-      status: scheduledAt ? 'scheduled' : 'sending',
-      scheduled_at: scheduledAt,
-      total_recipients: accepted,
-      accepted,
-      rejected: plan.rejected,
+      broadcast_id: created.broadcastId,
+      status: created.status,
+      scheduled_at: created.scheduledAt,
+      total_recipients: created.accepted,
+      accepted: created.accepted,
+      rejected: created.rejected,
     };
     if (idempotencyKey) {
       try {

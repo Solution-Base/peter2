@@ -53,8 +53,11 @@ beforeEach(() => {
   createBroadcast.mockReset();
   createBroadcast.mockResolvedValue({
     broadcastId: 'b-1',
-    planned: [{}, {}],
+    status: 'sending',
+    scheduledAt: null,
+    accepted: 2,
     rejected: 0,
+    plan: { planned: [{}, {}] },
   });
 });
 
@@ -91,7 +94,7 @@ describe('POST /api/v1/broadcasts', () => {
     let finish!: () => void;
     createBroadcast.mockReturnValueOnce(
       new Promise((resolve) => {
-        finish = () => resolve({ broadcastId: 'b-1', planned: [{}], rejected: 0 });
+        finish = () => resolve({ broadcastId: 'b-1', status: 'sending', scheduledAt: null, accepted: 1, rejected: 0, plan: { planned: [{}] } });
       })
     );
 
@@ -132,10 +135,11 @@ describe('POST /api/v1/broadcasts with scheduled_at', () => {
     const when = new Date(Date.now() + 86_400_000).toISOString();
     createBroadcast.mockResolvedValue({
       broadcastId: 'b-2',
-      planned: [],
+      status: 'scheduled',
       rejected: 1,
       accepted: 3,
       scheduledAt: when,
+      plan: null,
     });
     const res = await post({ ...BODY, scheduled_at: when });
 

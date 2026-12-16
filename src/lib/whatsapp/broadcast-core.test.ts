@@ -126,10 +126,8 @@ function makeDb(
           );
           return { data, error: null };
         }
-        return {
-          data: [{ id: filters.find(([c]) => c === 'id')?.[1] ?? 'row' }],
-          error: null,
-        };
+        const echoed = [{ id: filters.find(([c]) => c === 'id')?.[1] ?? 'row' }];
+        return { data: rowMode === 'single' ? echoed[0] : echoed, error: null };
       }
       reads.push(table);
       let rows = fixture.rows ?? [];
@@ -243,6 +241,12 @@ function makeDb(
   };
 }
 
+function savedRecipients(writes: Write[]) {
+  return writes
+    .filter((w) => w.table === 'broadcast_recipients' && w.op === 'insert')
+    .flatMap((w) => w.values.batch as Record<string, unknown>[]);
+}
+
 const TEMPLATE_ROW = {
   id: 'tpl-1',
   user_id: 'user-1',
@@ -322,13 +326,14 @@ describe('createBroadcast contact resolution', () => {
   it.each(['081234567890', '81234567890'])('standardizes local recipient %s before persisting', async (phone) => {
     const { db, writes } = contactsDb([]);
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo', recipients: [{ to: phone }],
     });
     const contact = writes.find((write) => write.table === 'contacts' && write.op === 'insert');
     expect(contact?.values.batch).toEqual([expect.objectContaining({
       phone: '+6281234567890', phone_conversion: { input: phone, countryCode: '62' },
     })]);
-    expect(plan.planned[0].phone).toBe('+6281234567890');
+    expect(plan.accepted).toBe(1);
   });
   function contactsDb(existing: Record<string, unknown>[] = []) {
     return makeDb({
@@ -343,17 +348,18 @@ describe('createBroadcast contact resolution', () => {
     // The point of the bulk resolver. Previously this was one (often
     // two) sequential SELECTs per recipient, inline in the request —
     // 50 recipients meant 50+ serial round trips before any send.
-    const { db, reads } = contactsDb();
+    const { db, reads, writes } = contactsDb();
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: Array.from({ length: 50 }, (_, i) => ({
         to: `+1415555${String(i).padStart(4, '0')}`,
       })),
     });
 
-    expect(plan.planned).toHaveLength(50);
+    expect(plan.accepted).toBe(50);
     expect(plan.rejected).toBe(0);
-    expect(new Set(plan.planned.map((p) => p.recipientRowId)).size).toBe(50);
+    expect(new Set(savedRecipients(writes).map((r) => r.contact_id)).size).toBe(50);
 
     // All 50 suffixes fit one filter chunk, so exactly one lookup.
     expect(reads.filter((t) => t === 'contacts')).toHaveLength(1);
@@ -369,13 +375,14 @@ describe('createBroadcast contact resolution', () => {
     const { db } = contactsDb();
     const size = DEFAULT_RECIPIENT_LIMIT + 5;
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: Array.from({ length: size }, (_, i) => ({
         to: `+1415555${String(i).padStart(4, '0')}`,
       })),
     });
 
-    expect(plan.planned).toHaveLength(size);
+    expect(plan.accepted).toBe(size);
     expect(plan.rejected).toBe(0);
   });
 
@@ -392,7 +399,14 @@ describe('createBroadcast contact resolution', () => {
           },
         ],
       },
-      broadcasts: { rows: [{ id: 'b-1' }] },
+      // The saved broadcast (the fake gives an insert the id 'row') and its
+      // two recipients, as the start reads them back.
+      broadcasts: {
+        rows: [sentBroadcast({ id: 'row', status: 'sending', header_media_id: 'meta-media-1' })],
+      },
+      broadcast_recipients: {
+        rows: [pendingRow({ id: 'rec-1' }), pendingRow({ id: 'rec-2', contact_id: 'c-2' })],
+      },
     });
     const plan = await createBroadcast(db, 'acc', 'user', {
       templateName: 'promo',
@@ -400,8 +414,9 @@ describe('createBroadcast contact resolution', () => {
     });
 
     expect(uploadMediaFromUrl).toHaveBeenCalledTimes(1);
-    expect(plan.planned).toHaveLength(2);
-    for (const p of plan.planned) {
+    expect(plan.accepted).toBe(2);
+    expect(plan.plan?.planned).toHaveLength(2);
+    for (const p of plan.plan!.planned) {
       expect(p.messageParams).toEqual({ headerMediaId: 'meta-media-1' });
     }
     expect(writes).toContainEqual(
@@ -447,11 +462,12 @@ describe('createBroadcast contact resolution', () => {
     ]);
 
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: [{ to: '+14155550123' }],
     });
 
-    expect(plan.planned).toHaveLength(1);
+    expect(plan.accepted).toBe(1);
     const contactInserts = writes.filter(
       (w) => w.table === 'contacts' && w.op === 'insert'
     );
@@ -463,10 +479,11 @@ describe('createBroadcast contact resolution', () => {
       { id: 'c-local', account_id: 'acc', phone: '0812 3456 7890' },
     ]);
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: [{ to: '+6281234567890' }],
     });
-    expect(plan.planned).toHaveLength(1);
+    expect(plan.accepted).toBe(1);
     expect(
       writes.filter(
         (write) => write.table === 'contacts' && write.op === 'insert'
@@ -481,11 +498,12 @@ describe('createBroadcast contact resolution', () => {
     ]);
 
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: [{ to: '+370063949836' }],
     });
 
-    expect(plan.planned).toHaveLength(1);
+    expect(plan.accepted).toBe(1);
     expect(
       writes.filter((w) => w.table === 'contacts' && w.op === 'insert')
     ).toHaveLength(0);
@@ -495,6 +513,7 @@ describe('createBroadcast contact resolution', () => {
     const { db, writes } = contactsDb();
 
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: [
         { to: '+14155550123' },
@@ -505,7 +524,7 @@ describe('createBroadcast contact resolution', () => {
 
     // Two contacts, and crucially only two rows in the bulk insert —
     // inserting the duplicate would trip the unique index from 022.
-    expect(plan.planned).toHaveLength(2);
+    expect(plan.accepted).toBe(2);
     const insert = writes.find(
       (w) => w.table === 'contacts' && w.op === 'insert'
     );
@@ -516,37 +535,72 @@ describe('createBroadcast contact resolution', () => {
     const { db } = contactsDb();
 
     const plan = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
       templateName: 'promo',
       recipients: [{ to: '+14155550123' }, { to: 'nonsense' }, { to: '' }],
     });
 
-    expect(plan.planned).toHaveLength(1);
+    expect(plan.accepted).toBe(1);
     expect(plan.rejected).toBe(2);
   });
+});
 
-  it("carries the account's connection_type onto the plan", async () => {
-    const { db } = contactsDb();
-    const plan = await createBroadcast(db, 'acc', 'user', {
-      templateName: 'promo',
-      recipients: [{ to: '+14155550123' }],
+describe('createBroadcast from the dashboard', () => {
+  function dashboardDb(extra: Record<string, Fixture> = {}) {
+    return makeDb({
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      message_templates: { rows: [TEMPLATE_NO_VARS] },
+      ...extra,
     });
-    // CONFIG_ROW has no connection_type — falls back to the
-    // pacing-conservative default, not the faster profile.
-    expect(plan.connectionType).toBe('coexistence');
+  }
+
+  it("saves each contact once, with its own values, and leaves a draft unsent", async () => {
+    const { db, writes } = dashboardDb();
+    const created = await createBroadcast(db, 'acc', 'user', {
+      draft: true,
+      name: 'Christmas',
+      templateName: 'promo',
+      contacts: [
+        { contactId: 'c-1', params: ['Jane'], buttonParams: ['jane'], headerText: 'Hi Jane' },
+        { contactId: 'c-1', params: ['Jane again'] },
+        { contactId: 'c-2', params: ['Ann'] },
+      ],
+    });
+    expect(created).toMatchObject({ status: 'draft', accepted: 2, plan: null });
+    expect(savedRecipients(writes)).toEqual([
+      expect.objectContaining({
+        contact_id: 'c-1',
+        template_params: ['Jane'],
+        template_button_params: ['jane'],
+        template_header_text: 'Hi Jane',
+      }),
+      expect.objectContaining({ contact_id: 'c-2', template_params: ['Ann'] }),
+    ]);
+    const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
+    expect(insert?.values).toMatchObject({ name: 'Christmas', status: 'draft', total_recipients: 2 });
+    expect(writes.some((w) => w.table === 'broadcasts' && w.op === 'update')).toBe(false);
   });
 
-  it('threads a Cloud-API connection_type through instead of defaulting', async () => {
-    const { db } = makeDb({
-      contacts: { rows: [] },
-      whatsapp_config: { rows: [{ ...CONFIG_ROW, connection_type: 'manual' }] },
-      message_templates: { rows: [TEMPLATE_NO_VARS] },
-      broadcasts: { rows: [{ id: 'b-1' }] },
+  it('answers 409 when the same broadcast id is saved twice', async () => {
+    const { db } = dashboardDb({
+      broadcasts: { updateError: () => ({ code: '23505', message: 'duplicate key' } as { message: string }) },
     });
-    const plan = await createBroadcast(db, 'acc', 'user', {
-      templateName: 'promo',
-      recipients: [{ to: '+14155550123' }],
-    });
-    expect(plan.connectionType).toBe('manual');
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        id: 'b-1',
+        draft: true,
+        templateName: 'promo',
+        contacts: [{ contactId: 'c-1', params: [] }],
+      })
+    ).rejects.toMatchObject({ code: 'already_saved', status: 409 });
+  });
+
+  it('refuses to start an audience with nobody in it', async () => {
+    const { db, writes } = dashboardDb();
+    await expect(
+      createBroadcast(db, 'acc', 'user', { templateName: 'promo', contacts: [] })
+    ).rejects.toMatchObject({ code: 'bad_request', status: 400 });
+    expect(writes).toEqual([]);
   });
 });
 
@@ -2299,11 +2353,14 @@ describe('createBroadcast with scheduledAt', () => {
       recipients: [{ to: '+6281234567890' }, { to: '+6281234567891' }],
       scheduledAt: when,
     });
-    expect(plan.planned).toEqual([]);
+    expect(plan.plan).toBeNull();
+    expect(plan.status).toBe('scheduled');
     expect(plan.accepted).toBe(2);
     expect(plan.scheduledAt).toBe(when);
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
-    expect(insert?.values).toMatchObject({ status: 'scheduled', scheduled_at: when, total_recipients: 2 });
+    expect(insert?.values).toMatchObject({ status: 'draft', total_recipients: 2 });
+    const scheduled = writes.find((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(scheduled?.values).toEqual({ status: 'scheduled', scheduled_at: when });
     const rows = writes.find((w) => w.table === 'broadcast_recipients' && w.op === 'insert');
     expect(rows?.values.batch).toHaveLength(2);
     expect(sendTemplateMessage).not.toHaveBeenCalled();
@@ -2335,7 +2392,7 @@ describe('createBroadcast with scheduledAt', () => {
     expect(uploadMediaFromUrl).not.toHaveBeenCalled();
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
     expect(insert?.values).toMatchObject({ header_media_url: 'https://cdn.example.com/a.jpg' });
-    expect(insert?.values).not.toHaveProperty('header_media_id');
+    expect(insert?.values).toMatchObject({ header_media_id: null });
   });
 
   it.each([

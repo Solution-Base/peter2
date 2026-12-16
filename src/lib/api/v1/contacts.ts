@@ -8,6 +8,7 @@
 // ============================================================
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import type { PhoneConversion } from '@/types';
 import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
 import { internationalPhone, normalizePhoneInput } from '@/lib/whatsapp/international-phone';
 
@@ -115,6 +116,33 @@ export interface ContactInput {
 }
 
 /**
+ * Insert one contact. The contact form and the API both create through
+ * this, so a contact is saved the same way wherever it is added. Gives
+ * back the database result: a duplicate phone fails the unique index.
+ */
+export async function insertContact(
+  db: SupabaseClient,
+  accountId: string,
+  auditUserId: string,
+  input: ContactInput
+) {
+  const normalized = normalizePhoneInput(input.phone);
+  await prepareContactPhones(db, accountId, [normalized.phone], DEFAULT_COUNTRY_CODE);
+  return db
+    .from('contacts')
+    .insert({
+      account_id: accountId,
+      user_id: auditUserId,
+      ...normalized,
+      name: input.name?.trim() || null,
+      email: input.email?.trim() || null,
+      company: input.company?.trim() || null,
+    })
+    .select('id')
+    .single();
+}
+
+/**
  * Find (by fuzzy phone match) or create a contact in `accountId`.
  * Returns the contact id and whether it was created. Reuses the shared
  * `findExistingContact` dedupe + unique-violation race backstop so an
@@ -138,19 +166,7 @@ export async function findOrCreateContact(
   const existing = await findExistingContact(db, accountId, sanitized);
   if (existing) return { id: existing.id, created: false };
 
-  await prepareContactPhones(db, accountId, [sanitized], DEFAULT_COUNTRY_CODE);
-  const { data: created, error } = await db
-    .from('contacts')
-    .insert({
-      account_id: accountId,
-      user_id: auditUserId,
-      ...normalized,
-      name: input.name ?? sanitized,
-      email: input.email ?? null,
-      company: input.company ?? null,
-    })
-    .select('id')
-    .single();
+  const { data: created, error } = await insertContact(db, accountId, auditUserId, input);
 
   if (error || !created) {
     // Lost a race against a concurrent create — the unique index
@@ -194,7 +210,9 @@ export async function findOrCreateContactsBulk(
   db: SupabaseClient,
   accountId: string,
   auditUserId: string,
-  phones: string[]
+  phones: string[],
+  // Saved on contacts this creates, keyed by the input phone.
+  details?: Map<string, { name?: string | null; phone_conversion?: PhoneConversion | null }>
 ): Promise<Map<string, string>> {
   const resolved = new Map<string, string>();
   const unique = [...new Set(phones)];
@@ -265,14 +283,19 @@ export async function findOrCreateContactsBulk(
     const { data, error } = await db
       .from('contacts')
       .insert(
-        batch.map((phone) => ({
-          account_id: accountId,
-          user_id: auditUserId,
-          ...normalizePhoneInput(phone),
-          name: phone,
-          email: null,
-          company: null,
-        }))
+        batch.map((phone) => {
+          const detail = details?.get(phone);
+          const normalized = normalizePhoneInput(phone);
+          return {
+            account_id: accountId,
+            user_id: auditUserId,
+            ...normalized,
+            phone_conversion: detail?.phone_conversion ?? normalized.phone_conversion,
+            name: detail?.name ?? null,
+            email: null,
+            company: null,
+          };
+        })
       )
       .select('id, phone');
 
@@ -285,6 +308,7 @@ export async function findOrCreateContactsBulk(
         for (const phone of batch) {
           const { id } = await findOrCreateContact(db, accountId, auditUserId, {
             phone,
+            name: details?.get(phone)?.name,
           });
           idByKey.set(normalizePhone(internationalPhone(phone)), id);
         }

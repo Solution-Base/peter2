@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  requireRole: vi.fn(),
+  resolveAudienceRecipients: vi.fn(),
+  createBroadcast: vi.fn(),
+  deliverBroadcast: vi.fn(),
+  after: vi.fn(),
+}));
+
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: mocks.after,
+}));
+vi.mock('@/lib/auth/account', () => ({
+  requireRole: mocks.requireRole,
+  toErrorResponse: vi.fn(() => Response.json({ error: 'auth failed' }, { status: 403 })),
+}));
+vi.mock('@/lib/flows/admin-client', () => ({ supabaseAdmin: vi.fn(() => ({ name: 'admin' })) }));
+vi.mock('@/lib/broadcasts/audience-recipients', () => ({
+  resolveAudienceRecipients: mocks.resolveAudienceRecipients,
+}));
+vi.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: vi.fn(() => ({ success: true })),
+  rateLimitResponse: vi.fn(),
+  RATE_LIMITS: { broadcast: {} },
+}));
+vi.mock('@/lib/whatsapp/broadcast-core', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-core')>()),
+  createBroadcast: mocks.createBroadcast,
+  deliverBroadcast: mocks.deliverBroadcast,
+}));
+
+import { BroadcastError } from '@/lib/whatsapp/broadcast-core';
+import { POST } from './route';
+
+const context = { supabase: { name: 'scoped-client' }, accountId: 'account-1', userId: 'user-1' };
+const AUDIENCE = { type: 'tags', tagIds: ['t-1'] };
+const CONTACTS = [{ contactId: 'c-1', params: ['Jane'] }];
+const BODY = {
+  id: 'b-1',
+  name: 'Christmas',
+  template_name: 'promo',
+  template_language: 'id',
+  variables: { '1': { source: 'name' } },
+  audience: AUDIENCE,
+};
+
+function post(body: unknown) {
+  return POST(
+    new Request('http://localhost/api/broadcasts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  );
+}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.requireRole.mockResolvedValue(context);
+  mocks.resolveAudienceRecipients.mockResolvedValue(CONTACTS);
+  mocks.createBroadcast.mockResolvedValue({
+    broadcastId: 'b-1',
+    status: 'sending',
+    scheduledAt: null,
+    accepted: 1,
+    rejected: 0,
+    plan: { planned: [{}] },
+  });
+});
+
+describe('POST /api/broadcasts', () => {
+  it("saves the wizard's audience through createBroadcast and starts the send after the reply", async () => {
+    const res = await post(BODY);
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id: 'b-1', status: 'sending', scheduled_at: null, total_recipients: 1 });
+    expect(mocks.resolveAudienceRecipients).toHaveBeenCalledWith(
+      context.supabase, 'account-1', 'user-1', AUDIENCE, BODY.variables
+    );
+    expect(mocks.createBroadcast).toHaveBeenCalledWith(
+      context.supabase,
+      'account-1',
+      'user-1',
+      expect.objectContaining({ id: 'b-1', name: 'Christmas', templateName: 'promo', contacts: CONTACTS, draft: false })
+    );
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves a draft without looking up its audience or sending', async () => {
+    mocks.createBroadcast.mockResolvedValue({
+      broadcastId: 'b-1', status: 'draft', scheduledAt: null, accepted: 0, rejected: 0, plan: null,
+    });
+    const res = await post({ ...BODY, draft: true });
+
+    expect(res.status).toBe(200);
+    expect(mocks.resolveAudienceRecipients).not.toHaveBeenCalled();
+    expect(mocks.createBroadcast.mock.calls[0][3]).toMatchObject({ contacts: [], draft: true });
+    expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("passes on a broadcast error's status and code", async () => {
+    mocks.createBroadcast.mockRejectedValue(
+      new BroadcastError('already_saved', 'This broadcast was already saved.', 409)
+    );
+    const res = await post(BODY);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('already_saved');
+  });
+});

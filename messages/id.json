@@ -1033,14 +1033,9 @@
         "openSaved": "Buka broadcast",
         "sendTo": "Kirim ke {count} kontak",
         "stage": {
-          "uploading": "Mengunggah media…",
-          "resolving": "Mencari penerima…",
-          "creating": "Membuat blast…",
-          "preparing": "Menyiapkan pesan…",
           "saving": "Menyimpan penerima…",
           "starting": "Memulai pengiriman…"
         },
-        "savingCounts": "{done} dari {total} tersimpan · {remaining} tersisa",
         "previewUnavailable": "Pratinjau pesan tidak dapat dimuat. Tutup dialog ini dan coba lagi."
       },
       "contactList": {

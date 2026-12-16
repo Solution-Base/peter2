@@ -235,11 +235,14 @@ curl -X POST https://your-crm.example.com/api/v1/broadcasts \
         "template_name": "promo_july",
         "template_language": "en_US",
         "recipients": [
-          { "to": "+14155550123", "params": ["Jane"] },
+          { "to": "+14155550123", "params": ["Jane"], "name": "Jane" },
           { "to": "+14155550124" }
         ]
       }'
 ```
+
+`name` is optional. It is saved on a new contact; an existing contact
+keeps its name.
 
 There is no hard cap on `recipients` — a broadcast larger than one
 delivery pass can drain is accepted in full. What one pass can't send is
@@ -326,7 +329,7 @@ on its own. `409 conflict` once it has started.
 ### `POST /api/v1/broadcasts/{id}/recipients`
 
 Add people to a broadcast that already exists. Scope:
-`broadcasts:send`. Body: `{ "recipients": [{ "to", "params" }] }`, the
+`broadcasts:send`. Body: `{ "recipients": [{ "to", "params", "name" }] }`, the
 same shape as when creating one.
 
 - A `draft` or `scheduled` broadcast keeps them for its send

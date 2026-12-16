@@ -19,7 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { sendTemplateMessage, getPhoneNumberThroughput } from '@/lib/whatsapp/meta-api';
-import { fetchAllRows } from '@/lib/supabase/batching';
+import { chunkRows, fetchAllRows } from '@/lib/supabase/batching';
 import { isMetaMediaIdExpired } from '@/lib/whatsapp/media-expiry';
 import { uploadMediaFromUrl } from '@/lib/whatsapp/media-upload';
 import { isHeaderMediaKind, type HeaderMediaKind } from '@/lib/media-specs';
@@ -52,6 +52,7 @@ import {
   resolveVariables,
   type VariableMapping,
 } from '@/lib/broadcasts/variables';
+import { isUniqueViolation } from '@/lib/contacts/dedupe';
 import { createLogger } from '@/lib/log';
 
 const log = createLogger('broadcast');
@@ -86,18 +87,49 @@ export interface BroadcastRecipientInput {
   to: string;
   /** Positional body params for the template ({{1}}, {{2}}…). */
   params?: string[];
+  /** Saved on the contact when this creates it. */
+  name?: string | null;
+}
+
+/** A recipient already resolved to a contact (the dashboard wizard). */
+export interface BroadcastContactRecipient {
+  contactId: string;
+  params: string[];
+  buttonParams?: Record<number, string> | null;
+  headerText?: string | null;
 }
 
 export interface CreateBroadcastParams {
+  /** Chosen by the caller, so a lost reply still knows which broadcast it made. */
+  id?: string;
   name?: string | null;
   templateName: string;
   templateLanguage?: string | null;
-  recipients: BroadcastRecipientInput[];
-  /**
-   * Save the broadcast as 'scheduled' for this time instead of sending now.
-   * The cron starts it, like one scheduled in the dashboard.
-   */
+  /** Phones to find or create contacts for (the API). */
+  recipients?: BroadcastRecipientInput[];
+  /** Contacts already chosen (the dashboard wizard). */
+  contacts?: BroadcastContactRecipient[];
+  /** The wizard's variable mapping, kept so older rows can be retried. */
+  variables?: Record<string, VariableMapping> | null;
+  audienceFilter?: Record<string, unknown> | null;
+  /** A header media link; defaults to the template's own. */
+  headerMediaUrl?: string | null;
+  /** A Meta media id for a file already uploaded. */
+  headerMediaId?: string | null;
+  /** Save as 'scheduled' for this time instead of sending now. */
   scheduledAt?: string | null;
+  /** Save as a draft: nothing is scheduled or sent. */
+  draft?: boolean;
+}
+
+export interface CreatedBroadcast {
+  broadcastId: string;
+  status: 'draft' | 'scheduled' | 'sending';
+  scheduledAt: string | null;
+  accepted: number;
+  rejected: number;
+  /** Set when it starts now: hand it to deliverBroadcast. */
+  plan: BroadcastPlan | null;
 }
 
 interface PlannedRecipient {
@@ -152,10 +184,6 @@ export interface BroadcastPlan {
    * count, so the caller can tell how many more passes are needed.
    */
   remaining?: number;
-  /** Recipients saved for later: a scheduled broadcast plans none now. */
-  accepted?: number;
-  /** Set when the broadcast was created to send later. */
-  scheduledAt?: string;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -364,12 +392,14 @@ async function resolveRecipients(
   // Sanitize and validate first — pure, no I/O — so the contact lookup
   // sees only phones worth resolving.
   const prepared: { input: string; phone: string; params: string[] }[] = [];
+  const names = new Map<string, { name: string }>();
   for (const r of recipients) {
     const sanitized = internationalPhone(typeof r.to === 'string' ? r.to : '');
     if (!isValidE164(sanitized)) {
       rejected++;
       continue;
     }
+    if (typeof r.name === 'string' && r.name.trim()) names.set(r.to, { name: r.name.trim() });
     prepared.push({
       input: r.to,
       phone: sanitized,
@@ -388,7 +418,8 @@ async function resolveRecipients(
     db,
     accountId,
     auditUserId,
-    prepared.map((p) => p.input)
+    prepared.map((p) => p.input),
+    names
   );
 
   for (const p of prepared) {
@@ -421,27 +452,35 @@ async function resolveRecipients(
 }
 
 /**
- * Validate + persist a broadcast, resolving each recipient to a
- * contact. Returns a plan for {@link deliverBroadcast}. Throws
- * {@link BroadcastError} on bad input / missing config / a malformed
- * template / a DB failure — nothing is sent in this phase.
+ * Save a broadcast and its recipients. This is the one way a broadcast is
+ * created, from the dashboard wizard and from the API alike. Recipients
+ * come as phones (found or created as contacts) or as contacts already
+ * chosen. It is then kept as a draft, scheduled, or started now through
+ * {@link planBroadcastStart}, the same start the cron and "Start now" use.
+ * One started now comes back with a plan for {@link deliverBroadcast}.
  */
 export async function createBroadcast(
   db: SupabaseClient,
   accountId: string,
   auditUserId: string,
   params: CreateBroadcastParams
-): Promise<BroadcastPlan> {
-  const { name, templateName, recipients } = params;
+): Promise<CreatedBroadcast> {
+  const { templateName } = params;
   const templateLanguage = params.templateLanguage || 'en_US';
+  const draft = params.draft === true;
   const scheduledAt =
     params.scheduledAt == null ? null : parseScheduleTime(params.scheduledAt);
+  const startNow = !draft && !scheduledAt;
 
   if (!templateName) {
     throw new BroadcastError('bad_request', "'template_name' is required", 400);
   }
-  // A scheduled broadcast may start empty: people can be added until it goes.
-  if (!Array.isArray(recipients) || (recipients.length === 0 && !scheduledAt)) {
+  if (draft && scheduledAt) {
+    throw new BroadcastError('bad_request', 'A draft cannot also be scheduled', 400);
+  }
+  const recipients = params.recipients ?? [];
+  // A draft or scheduled broadcast may start empty: people can be added until it goes.
+  if (!params.contacts && (!Array.isArray(recipients) || (recipients.length === 0 && startNow))) {
     throw new BroadcastError(
       'bad_request',
       "'recipients' must be a non-empty array of { to, params? }",
@@ -449,173 +488,136 @@ export async function createBroadcast(
     );
   }
 
-  // No cap on recipient count here. A broadcast larger than one
-  // delivery pass can get through no longer needs to be rejected up
-  // front: planBroadcastSend now claims every 'pending' row regardless
-  // of count, deliverBroadcast sends as many as its time budget allows
-  // and writes the rest back to 'failed', and the normal retry path
-  // picks those up from there — the same mechanism that already
-  // handles a broadcast failing partway through for any other reason.
-
-  // Meta credentials + template row (fail fast before anything is
-  // persisted or sent).
-  const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
-    await loadSendContext(db, accountId, templateName, templateLanguage);
-
-  const { recipients: deduped, rejected } = await resolveRecipients(
+  // Fail fast on missing config or a malformed template, before anything is saved.
+  const { phoneNumberId, accessToken, templateRow } = await loadSendContext(
     db,
     accountId,
-    auditUserId,
-    recipients
+    templateName,
+    templateLanguage
   );
-  if (deduped.length === 0 && !scheduledAt) {
+
+  let rows: BroadcastContactRecipient[];
+  let rejected = 0;
+  if (params.contacts) {
+    const seen = new Set<string>();
+    rows = params.contacts.filter((c) => !seen.has(c.contactId) && !!seen.add(c.contactId));
+  } else {
+    const resolved = recipients.length
+      ? await resolveRecipients(db, accountId, auditUserId, recipients)
+      : { recipients: [], rejected: 0 };
+    rows = resolved.recipients.map((r) => ({ contactId: r.contactId, params: r.params }));
+    rejected = resolved.rejected;
+  }
+  if (rows.length === 0 && startNow) {
     throw new BroadcastError(
       'bad_request',
-      'No recipients had a valid E.164 phone number',
+      params.contacts
+        ? 'No contacts found for this audience.'
+        : 'No recipients had a valid E.164 phone number',
       400
     );
   }
 
-  // Media-header templates: upload the template's image/video/document
-  // to Meta ONCE, before anything is persisted (so an upload failure
-  // leaves no stranded rows) and send every recipient by media id.
-  const apiHeaderType = templateRow?.header_type;
-  const apiMediaSource = templateRow?.header_media_url?.trim() || undefined;
-  let apiMediaId: string | undefined;
-  // A scheduled broadcast keeps the URL and uploads when it starts, like
-  // one scheduled in the dashboard, so the id cannot expire while it waits.
-  if (isHeaderMediaKind(apiHeaderType) && apiMediaSource && !scheduledAt) {
-    if (!isValidHttpUrl(apiMediaSource)) {
-      throw new BroadcastError(
-        'bad_request',
-        "The template's media URL is not a valid http(s) URL.",
-        400
+  // Media headers: a picked file comes as a Meta id; a link (or the
+  // template's own) is uploaded once now when sending now, before anything
+  // is saved, so a bad link leaves no broadcast behind. A later send keeps
+  // the link and uploads when it starts, so the id cannot expire meanwhile.
+  // The link is kept as the source a retry re-uploads from.
+  const mediaKind = templateRow?.header_type;
+  let headerMediaId: string | null = null;
+  let headerMediaUrl: string | null = null;
+  if (isHeaderMediaKind(mediaKind)) {
+    headerMediaId = params.headerMediaId?.trim() || null;
+    headerMediaUrl = headerMediaId
+      ? params.headerMediaUrl?.trim() || null
+      : params.headerMediaUrl?.trim() || templateRow?.header_media_url?.trim() || null;
+    if (headerMediaUrl && !isValidHttpUrl(headerMediaUrl)) {
+      throw new BroadcastError('bad_request', 'The media URL must be a valid http(s) URL.', 400);
+    }
+    if (!headerMediaId && headerMediaUrl && startNow) {
+      headerMediaId = await uploadHeaderMediaOrThrow(
+        mediaKind,
+        headerMediaUrl,
+        phoneNumberId,
+        accessToken
       );
     }
-    apiMediaId = await uploadHeaderMediaOrThrow(
-      apiHeaderType,
-      apiMediaSource,
-      phoneNumberId,
-      accessToken
-    );
   }
 
-  // Persist the broadcast + its recipients. The count columns
-  // (sent/delivered/read/replied/failed) are owned by the DB aggregate
-  // trigger (migrations 003/005) and derived purely from
-  // broadcast_recipients rows — we deliberately do NOT seed them here
-  // (a manual value would be clobbered by the trigger on the first
-  // recipient change). `rejected` phones have no recipient row, so they
-  // are reported to the caller in the POST response, not in these
-  // persisted counts.
+  // Saved as a draft whose total is set up front: planBroadcastStart will
+  // not start it until every recipient row below is saved. The count
+  // columns belong to the DB aggregate trigger and are never written here.
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .insert({
+      ...(params.id ? { id: params.id } : {}),
       account_id: accountId,
       user_id: auditUserId,
-      name: name || `API broadcast (${templateName})`,
+      name: params.name?.trim() || `API broadcast (${templateName})`,
       template_name: templateName,
       template_language: templateLanguage,
-      status: scheduledAt ? 'scheduled' : 'sending',
-      scheduled_at: scheduledAt,
-      total_recipients: deduped.length,
-      // The URL is kept as the re-upload source: Meta drops the id after
-      // 30 days, and a retry then re-uploads from it automatically.
-      ...(apiMediaId
-        ? {
-            header_media_id: apiMediaId,
-            header_media_uploaded_at: new Date().toISOString(),
-            header_media_url: apiMediaSource,
-          }
-        : scheduledAt && isHeaderMediaKind(apiHeaderType) && apiMediaSource
-          ? { header_media_url: apiMediaSource }
-          : {}),
+      ...(params.variables ? { template_variables: params.variables } : {}),
+      ...(params.audienceFilter ? { audience_filter: params.audienceFilter } : {}),
+      header_media_id: headerMediaId,
+      header_media_url: headerMediaUrl,
+      header_media_uploaded_at: headerMediaId ? new Date().toISOString() : null,
+      status: 'draft',
+      total_recipients: rows.length,
     })
-    .select('id, started_at')
+    .select('id')
     .single();
   if (bErr || !broadcast) {
+    if (params.id && isUniqueViolation(bErr)) {
+      throw new BroadcastError('already_saved', 'This broadcast was already saved.', 409);
+    }
     console.error('[broadcast-core] create broadcast error:', bErr);
     throw new BroadcastError('internal', 'Failed to create broadcast', 500);
   }
+  const broadcastId = broadcast.id as string;
 
-  // `template_params` is stored at insert (not at send) so the params
-  // survive an `after()` cutoff: a row that never got sent can still be
-  // retried with the exact values the caller supplied. Without this the
-  // API path persisted per-recipient params nowhere at all, leaving
-  // those broadcasts permanently un-retryable.
-  if (deduped.length === 0) {
-    return {
-      broadcastId: broadcast.id,
-      templateName,
-      templateLanguage,
-      phoneNumberId,
-      accessToken,
-      templateRow,
-      planned: [],
-      rejected,
-      accepted: 0,
-      ...(scheduledAt ? { scheduledAt } : {}),
-    };
-  }
-
-  const { data: recipientRows, error: rErr } = await db
-    .from('broadcast_recipients')
-    .insert(
-      deduped.map((r) => ({
-        broadcast_id: broadcast.id,
+  // Params are stored now, not at send, so a retry replays exactly them.
+  for (const batch of chunkRows(rows)) {
+    const { error } = await db.from('broadcast_recipients').insert(
+      batch.map((r) => ({
+        broadcast_id: broadcastId,
         contact_id: r.contactId,
         status: 'pending' as const,
         template_params: r.params,
+        ...(r.buttonParams != null ? { template_button_params: r.buttonParams } : {}),
+        ...(r.headerText != null ? { template_header_text: r.headerText } : {}),
       }))
-    )
-    .select('id, contact_id');
-  if (rErr || !recipientRows) {
-    console.error('[broadcast-core] create recipients error:', rErr);
-    throw new BroadcastError('internal', 'Failed to create broadcast', 500);
+    );
+    if (error) {
+      console.error('[broadcast-core] create recipients error:', error);
+      await db.from('broadcasts').update({ status: 'failed' }).eq('id', broadcastId);
+      throw new BroadcastError('internal', 'Failed to save the recipients', 500);
+    }
   }
+
+  const created = { broadcastId, accepted: rows.length, rejected };
+  if (draft) return { ...created, status: 'draft', scheduledAt: null, plan: null };
 
   if (scheduledAt) {
-    return {
-      broadcastId: broadcast.id,
-      templateName,
-      templateLanguage,
-      phoneNumberId,
-      accessToken,
-      templateRow,
-      planned: [],
-      rejected,
-      accepted: recipientRows.length,
-      scheduledAt,
-    };
+    const { data, error } = await db
+      .from('broadcasts')
+      .update({ status: 'scheduled', scheduled_at: scheduledAt })
+      .eq('id', broadcastId)
+      .eq('status', 'draft')
+      .select('id');
+    if (error || !data?.length) {
+      console.error('[broadcast-core] schedule new broadcast error:', error);
+      throw new BroadcastError('internal', 'Failed to schedule the broadcast', 500);
+    }
+    return { ...created, status: 'scheduled', scheduledAt, plan: null };
   }
 
-  // Pair each inserted recipient row back to its phone/params by
-  // contact_id — unambiguous now that duplicates are collapsed.
-  const byContact = new Map(deduped.map((r) => [r.contactId, r]));
-  const planned: PlannedRecipient[] = recipientRows.map((row) => {
-    const r = byContact.get(row.contact_id as string)!;
-    return {
-      recipientRowId: row.id as string,
-      attemptCount: 1,
-      phone: r.phone,
-      params: r.params,
-      ...(apiMediaId ? { messageParams: { headerMediaId: apiMediaId } } : {}),
-    };
-  });
-
-  return {
-    broadcastId: broadcast.id,
-    runStartedAt: broadcast.started_at,
-    templateName,
-    templateLanguage,
-    phoneNumberId,
-    accessToken,
-    templateRow,
-    connectionType,
-    sendMps,
-    planned,
-    rejected,
-  };
+  const plan = await planBroadcastStart(db, accountId, broadcastId, ['draft']);
+  if (plan.planned.length === 0) {
+    // Every contact was removed meanwhile: close it, or it reads 'sending' forever.
+    await finalizeBroadcastStatus(db, broadcastId, 0);
+    return { ...created, status: 'sending', scheduledAt: null, plan: null };
+  }
+  return { ...created, status: 'sending', scheduledAt: null, plan };
 }
 
 const MAX_SCHEDULE_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;

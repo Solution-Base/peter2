@@ -29,7 +29,6 @@ import { TagMultiSelect } from '@/components/ui/tag-multi-select';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { fetchDefaultCountryCode } from '@/lib/whatsapp/phone-format';
-import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
 import { toMetaPhone, isValidE164 } from '@/lib/whatsapp/phone-utils';
 import { normalizePhoneInput } from '@/lib/whatsapp/international-phone';
 import { PhoneCountryWarning } from '@/components/phone-country-warning';
@@ -214,11 +213,6 @@ export function ContactForm({
           return;
         }
       }
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) throw new Error('Not authenticated');
       if (!accountId)
         throw new Error('Your profile is not linked to an account.');
 
@@ -239,25 +233,13 @@ export function ContactForm({
         });
         if (error) throw error;
       } else {
-        await prepareContactPhones(
-          supabase,
-          accountId,
-          [phone],
-          countryCode.current
-        );
-        const { data, error } = await supabase
-          .from('contacts')
-          .insert({
-            user_id: user.id,
-            account_id: accountId,
-            name: name.trim() || null,
-            ...normalized,
-            email: email.trim() || null,
-            company: company.trim() || null,
-          })
-          .select('id')
-          .single();
-        if (error) throw error;
+        const res = await fetch('/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone, name, email, company }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw res.status === 409 ? data : new Error(data.error);
         contactId = data.id;
       }
 

@@ -1033,14 +1033,9 @@
         "openSaved": "브로드캐스트 열기",
         "sendTo": "{count}명에게 보내기",
         "stage": {
-          "uploading": "미디어 업로드 중…",
-          "resolving": "수신자 찾는 중…",
-          "creating": "브로드캐스트 만드는 중…",
-          "preparing": "메시지 준비 중…",
           "saving": "수신자 저장 중…",
           "starting": "발송 시작 중…"
         },
-        "savingCounts": "{total}명 중 {done}명 저장됨 · {remaining}명 남음",
         "previewUnavailable": "메시지 미리보기를 불러올 수 없습니다. 대화 상자를 닫고 다시 시도하세요."
       },
       "contactList": {

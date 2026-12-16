@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { CalendarClock, Loader2, Pencil, Play, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
-import { createClient } from '@/lib/supabase/client';
 import { Broadcast } from '@/types';
 import { Button } from '@/components/ui/button';
 import { GatedButton } from '@/components/ui/gated-button';
@@ -73,27 +72,34 @@ export function UnsentBanner({
     await onChange();
   }
 
-  // Guarded on the status this page showed, so it can't undo the cron (or
-  // "Start now") that started the broadcast a moment ago — then no row
-  // matches.
+  // Goes through the same schedule change as the API. It refuses once the
+  // cron (or "Start now") has started the broadcast, so it can't undo that.
   async function update(
     action: 'schedule' | 'cancel',
-    values: { status: 'draft' | 'scheduled'; scheduled_at: string | null },
+    scheduledAt: string | null,
     success: string
   ) {
     setBusy(action);
-    const { data, error } = await createClient()
-      .from('broadcasts')
-      .update(values)
-      .eq('id', broadcast.id)
-      .eq('status', broadcast.status)
-      .select('id');
+    let res: Response | null = null;
+    let error = '';
+    try {
+      res = await fetch(`/api/broadcasts/${broadcast.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scheduled_at: scheduledAt }),
+      });
+      if (!res.ok && res.status !== 409) {
+        error = ((await res.json().catch(() => ({}))) as { error?: string }).error ?? `HTTP ${res.status}`;
+      }
+    } catch (err) {
+      error = err instanceof Error ? err.message : 'Unknown error';
+    }
     setBusy(null);
     if (error) {
-      toast.error(t('toastScheduleFailed', { error: error.message }));
+      toast.error(t('toastScheduleFailed', { error }));
       return;
     }
-    if (data?.length) toast.success(success);
+    if (res?.ok) toast.success(success);
     else toast.error(t('toastNoLongerScheduled'));
     setScheduling(false);
     setConfirming(null);
@@ -200,7 +206,7 @@ export function UnsentBanner({
         onConfirm={(iso) =>
           update(
             'schedule',
-            { status: 'scheduled', scheduled_at: iso },
+            iso,
             isDraft
               ? t('toastScheduled', { time: formatScheduledAt(iso) })
               : t('toastScheduleSaved')
@@ -229,7 +235,7 @@ export function UnsentBanner({
         onConfirm={() =>
           update(
             'cancel',
-            { status: 'draft', scheduled_at: null },
+            null,
             t('toastScheduleCancelled')
           )
         }
