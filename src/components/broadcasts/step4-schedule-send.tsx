@@ -68,7 +68,6 @@ interface Step4Props {
   isProcessing: boolean;
   progress: number;
   stage: SendingStage | null;
-  counts: { done: number; total: number } | null;
 }
 
 export function Step4ScheduleSend({
@@ -88,7 +87,6 @@ export function Step4ScheduleSend({
   isProcessing,
   progress,
   stage,
-  counts,
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
   const [showConfirm, setShowConfirm] = useState(false);
@@ -375,15 +373,6 @@ export function Step4ScheduleSend({
               style={{ width: `${progress}%` }}
             />
           </div>
-          {counts && (
-            <p className="text-muted-foreground mt-2 text-xs">
-              {t('scheduleSend.savingCounts', {
-                done: counts.done,
-                total: counts.total,
-                remaining: Math.max(0, counts.total - counts.done),
-              })}
-            </p>
-          )}
         </div>
       )}
 

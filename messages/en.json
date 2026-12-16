@@ -1033,14 +1033,9 @@
         "openSaved": "Open broadcast",
         "sendTo": "Send to {count, plural, one {# contact} other {# contacts}}",
         "stage": {
-          "uploading": "Uploading the media…",
-          "resolving": "Finding recipients…",
-          "creating": "Creating the broadcast…",
-          "preparing": "Preparing messages…",
           "saving": "Saving recipients…",
           "starting": "Starting to send…"
         },
-        "savingCounts": "{done} of {total} saved · {remaining} remaining",
         "previewUnavailable": "The message preview could not be loaded. Close this dialog and try again."
       },
       "contactList": {
