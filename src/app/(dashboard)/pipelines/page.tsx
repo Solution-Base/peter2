@@ -110,32 +110,19 @@ export default function PipelinesPage() {
   );
 
   const seedDefaultPipeline = useCallback(async (): Promise<Pipeline | null> => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const user = session?.user;
-    if (!user) return null;
     // pipelines.account_id is NOT NULL post-017 with no DB default.
     if (!accountId) return null;
 
-    const { data: pipeline, error } = await supabase
-      .from("pipelines")
-      .insert({ user_id: user.id, account_id: accountId, name: "Sales Pipeline" })
-      .select()
-      .single();
+    const { data: pipeline, error } = await supabase.rpc("create_pipeline", {
+      p_account_id: accountId,
+      p_name: "Sales Pipeline",
+      p_stages: SPEC_DEFAULT_STAGES,
+    });
 
     if (error || !pipeline) {
       console.error("Failed to seed pipeline:", error?.message);
       return null;
     }
-
-    const stagesPayload = SPEC_DEFAULT_STAGES.map((s) => ({
-      pipeline_id: pipeline.id,
-      name: s.name,
-      color: s.color,
-      position: s.position,
-    }));
-    await supabase.from("pipeline_stages").insert(stagesPayload);
 
     return pipeline as Pipeline;
   }, [supabase, accountId]);
@@ -252,14 +239,6 @@ export default function PipelinesPage() {
     if (!name) return;
     setCreating(true);
 
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const user = session?.user;
-    if (!user) {
-      setCreating(false);
-      return;
-    }
     // pipelines.account_id is NOT NULL post-017 with no DB default.
     if (!accountId) {
       toast.error(t("toastNotLinkedToAccount"));
@@ -267,25 +246,17 @@ export default function PipelinesPage() {
       return;
     }
 
-    const { data: pipeline, error } = await supabase
-      .from("pipelines")
-      .insert({ user_id: user.id, account_id: accountId, name })
-      .select()
-      .single();
+    const { data: pipeline, error } = await supabase.rpc("create_pipeline", {
+      p_account_id: accountId,
+      p_name: name,
+      p_stages: SPEC_DEFAULT_STAGES,
+    });
 
     if (error || !pipeline) {
       toast.error(t("toastFailedCreatePipeline"));
       setCreating(false);
       return;
     }
-
-    const stagesPayload = SPEC_DEFAULT_STAGES.map((s) => ({
-      pipeline_id: pipeline.id,
-      name: s.name,
-      color: s.color,
-      position: s.position,
-    }));
-    await supabase.from("pipeline_stages").insert(stagesPayload);
 
     setNewPipelineName("");
     setNewPipelineOpen(false);
