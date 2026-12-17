@@ -310,7 +310,8 @@ recipients at its time ends as `failed`, so clear its time first (see
 ### `GET /api/v1/broadcasts/{id}`
 
 Broadcast status + counts. Scope: `broadcasts:send`. `status` moves
-`sending` → `sent` (`draft` or `scheduled` before it starts);
+`sending` → `sent` (`draft` or `scheduled` before it starts;
+`preparing` while a new one's people are still being saved);
 `delivered_count` / `read_count` keep climbing as Meta delivery
 webhooks arrive. `404` for another account's broadcast.
 

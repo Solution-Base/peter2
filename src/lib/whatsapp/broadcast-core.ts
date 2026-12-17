@@ -107,8 +107,8 @@ export interface CreateBroadcastParams {
   templateLanguage?: string | null;
   /** Phones to find or create contacts for (the API). */
   recipients?: BroadcastRecipientInput[];
-  /** Contacts already chosen (the dashboard wizard). */
-  contacts?: BroadcastContactRecipient[];
+  /** Contacts already chosen, or found once it is saved (the dashboard wizard). */
+  contacts?: BroadcastContactRecipient[] | (() => Promise<BroadcastContactRecipient[]>);
   /** The wizard's variable mapping, kept so older rows can be retried. */
   variables?: Record<string, VariableMapping> | null;
   audienceFilter?: Record<string, unknown> | null;
@@ -495,34 +495,6 @@ export async function createBroadcast(
     templateName,
     templateLanguage
   );
-
-  let rows: BroadcastContactRecipient[];
-  let rejected = 0;
-  if (params.contacts) {
-    const seen = new Set<string>();
-    rows = params.contacts.filter((c) => !seen.has(c.contactId) && !!seen.add(c.contactId));
-  } else {
-    const resolved = recipients.length
-      ? await resolveRecipients(db, accountId, auditUserId, recipients)
-      : { recipients: [], rejected: 0 };
-    rows = resolved.recipients.map((r) => ({ contactId: r.contactId, params: r.params }));
-    rejected = resolved.rejected;
-  }
-  if (rows.length === 0 && startNow) {
-    throw new BroadcastError(
-      'bad_request',
-      params.contacts
-        ? 'No contacts found for this audience.'
-        : 'No recipients had a valid E.164 phone number',
-      400
-    );
-  }
-
-  // Media headers: a picked file comes as a Meta id; a link (or the
-  // template's own) is uploaded once now when sending now, before anything
-  // is saved, so a bad link leaves no broadcast behind. A later send keeps
-  // the link and uploads when it starts, so the id cannot expire meanwhile.
-  // The link is kept as the source a retry re-uploads from.
   const mediaKind = templateRow?.header_type;
   let headerMediaId: string | null = null;
   let headerMediaUrl: string | null = null;
@@ -534,19 +506,10 @@ export async function createBroadcast(
     if (headerMediaUrl && !isValidHttpUrl(headerMediaUrl)) {
       throw new BroadcastError('bad_request', 'The media URL must be a valid http(s) URL.', 400);
     }
-    if (!headerMediaId && headerMediaUrl && startNow) {
-      headerMediaId = await uploadHeaderMediaOrThrow(
-        mediaKind,
-        headerMediaUrl,
-        phoneNumberId,
-        accessToken
-      );
-    }
   }
 
-  // Saved as a draft whose total is set up front: planBroadcastStart will
-  // not start it until every recipient row below is saved. The count
-  // columns belong to the DB aggregate trigger and are never written here.
+  // Saved first as 'preparing' so it shows in the list at once. Nothing
+  // starts it in that state; on any failure below it is removed again.
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .insert({
@@ -558,11 +521,9 @@ export async function createBroadcast(
       template_language: templateLanguage,
       ...(params.variables ? { template_variables: params.variables } : {}),
       ...(params.audienceFilter ? { audience_filter: params.audienceFilter } : {}),
-      header_media_id: headerMediaId,
       header_media_url: headerMediaUrl,
-      header_media_uploaded_at: headerMediaId ? new Date().toISOString() : null,
-      status: 'draft',
-      total_recipients: rows.length,
+      status: 'preparing',
+      total_recipients: 0,
     })
     .select('id')
     .single();
@@ -575,23 +536,80 @@ export async function createBroadcast(
   }
   const broadcastId = broadcast.id as string;
 
-  // Params are stored now, not at send, so a retry replays exactly them.
-  for (const batch of chunkRows(rows)) {
-    const { error } = await db.from('broadcast_recipients').insert(
-      batch.map((r) => ({
-        broadcast_id: broadcastId,
-        contact_id: r.contactId,
-        status: 'pending' as const,
-        template_params: r.params,
-        ...(r.buttonParams != null ? { template_button_params: r.buttonParams } : {}),
-        ...(r.headerText != null ? { template_header_text: r.headerText } : {}),
-      }))
-    );
-    if (error) {
-      console.error('[broadcast-core] create recipients error:', error);
-      await db.from('broadcasts').update({ status: 'failed' }).eq('id', broadcastId);
-      throw new BroadcastError('internal', 'Failed to save the recipients', 500);
+  let rows: BroadcastContactRecipient[];
+  let rejected = 0;
+  try {
+    if (params.contacts) {
+      const contacts =
+        typeof params.contacts === 'function' ? await params.contacts() : params.contacts;
+      const seen = new Set<string>();
+      rows = contacts.filter((c) => !seen.has(c.contactId) && !!seen.add(c.contactId));
+    } else {
+      const resolved = recipients.length
+        ? await resolveRecipients(db, accountId, auditUserId, recipients)
+        : { recipients: [], rejected: 0 };
+      rows = resolved.recipients.map((r) => ({ contactId: r.contactId, params: r.params }));
+      rejected = resolved.rejected;
     }
+    if (rows.length === 0 && startNow) {
+      throw new BroadcastError(
+        'bad_request',
+        params.contacts
+          ? 'No contacts found for this audience.'
+          : 'No recipients had a valid E.164 phone number',
+        400
+      );
+    }
+
+    // Media headers: a picked file comes as a Meta id; a link (or the
+    // template's own) is uploaded once now when sending now. A later send
+    // keeps the link and uploads when it starts, so the id cannot expire
+    // meanwhile. The link is kept as the source a retry re-uploads from.
+    if (isHeaderMediaKind(mediaKind) && !headerMediaId && headerMediaUrl && startNow) {
+      headerMediaId = await uploadHeaderMediaOrThrow(
+        mediaKind,
+        headerMediaUrl,
+        phoneNumberId,
+        accessToken
+      );
+    }
+
+    // Params are stored now, not at send, so a retry replays exactly them.
+    for (const batch of chunkRows(rows)) {
+      const { error } = await db.from('broadcast_recipients').insert(
+        batch.map((r) => ({
+          broadcast_id: broadcastId,
+          contact_id: r.contactId,
+          status: 'pending' as const,
+          template_params: r.params,
+          ...(r.buttonParams != null ? { template_button_params: r.buttonParams } : {}),
+          ...(r.headerText != null ? { template_header_text: r.headerText } : {}),
+        }))
+      );
+      if (error) {
+        console.error('[broadcast-core] create recipients error:', error);
+        throw new BroadcastError('internal', 'Failed to save the recipients', 500);
+      }
+    }
+
+    // The count columns belong to the DB aggregate trigger; only the total is set here.
+    const { error: readyErr } = await db
+      .from('broadcasts')
+      .update({
+        status: 'draft',
+        total_recipients: rows.length,
+        header_media_id: headerMediaId,
+        header_media_uploaded_at: headerMediaId ? new Date().toISOString() : null,
+      })
+      .eq('id', broadcastId);
+    if (readyErr) {
+      console.error('[broadcast-core] finish saving broadcast error:', readyErr);
+      throw new BroadcastError('internal', 'Failed to save the broadcast', 500);
+    }
+  } catch (err) {
+    // Recipients go with it (ON DELETE CASCADE).
+    await db.from('broadcasts').delete().eq('id', broadcastId);
+    throw err;
   }
 
   const created = { broadcastId, accepted: rows.length, rejected };

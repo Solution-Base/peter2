@@ -47,16 +47,16 @@ export async function POST(request: Request) {
 
     const variables = (body.variables ?? {}) as Record<string, VariableMapping>;
     const audience = (body.audience ?? {}) as AudienceConfig;
-    const contacts = draft
-      ? []
-      : await resolveAudienceRecipients(supabase, accountId, userId, audience, variables);
 
     const created = await createBroadcast(supabase, accountId, userId, {
       id: text(body.id) ?? undefined,
       name: text(body.name),
       templateName: text(body.template_name) ?? '',
       templateLanguage: text(body.template_language),
-      contacts,
+      // Found after the broadcast is saved, so it shows in the list at once.
+      contacts: draft
+        ? []
+        : () => resolveAudienceRecipients(supabase, accountId, userId, audience, variables),
       variables,
       audienceFilter: {
         type: audience.type,
