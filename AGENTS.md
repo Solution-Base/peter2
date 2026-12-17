@@ -112,6 +112,7 @@ Maintain the same standards of thoroughness, correctness, security, reliability,
 | Strix | Defensive application security review and explicitly authorized security testing. |
 
 For GStack, select relevant workflows such as office-hours, plan-ceo-review, plan-design-review, plan-eng-review, review, design-review, and qa.
+GStack skills run helper tools from `~/.claude/skills/gstack`. In cloud sessions a SessionStart hook builds them. Project threads skip repository hooks, so in a thread run `bash .claude/hooks/gstack-setup.sh` from the repository root once before the first GStack skill.
 
 For Impeccable, select relevant workflows such as shape, critique, audit, harden, layout, adapt, clarify, distill, extract, and polish.
 
