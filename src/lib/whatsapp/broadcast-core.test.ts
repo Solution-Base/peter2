@@ -59,7 +59,7 @@ vi.mock('@/lib/whatsapp/media-upload', async (importOriginal) => ({
 
 interface Write {
   table: string;
-  op: 'update' | 'insert';
+  op: 'update' | 'insert' | 'delete';
   values: Record<string, unknown>;
   filters: [string, unknown][];
 }
@@ -94,7 +94,7 @@ function makeDb(
 
   function builder(table: string) {
     const filters: [string, unknown][] = [];
-    let op: 'select' | 'update' | 'insert' = 'select';
+    let op: 'select' | 'update' | 'insert' | 'delete' = 'select';
     let values: Record<string, unknown> = {};
     let rowMode: 'many' | 'single' = 'many';
     // PostgREST semantics: `limit` bounds the returned window, while
@@ -110,6 +110,10 @@ function makeDb(
 
     const resolve = () => {
       const fixture = fixtures[table] ?? {};
+      if (op === 'delete') {
+        writes.push({ table, op, values: {}, filters: [...filters] });
+        return { data: null, error: null };
+      }
       if (op === 'update' || op === 'insert') {
         writes.push({ table, op, values, filters: [...filters] });
         const failure = fixture.updateError?.(filters, values);
@@ -176,6 +180,10 @@ function makeDb(
       update: (v: Record<string, unknown>) => {
         op = 'update';
         values = v;
+        return chain;
+      },
+      delete: () => {
+        op = 'delete';
         return chain;
       },
       eq: (col: string, val: unknown) => {
@@ -423,15 +431,19 @@ describe('createBroadcast contact resolution', () => {
       expect.objectContaining({
         table: 'broadcasts',
         op: 'insert',
-        values: expect.objectContaining({
-          header_media_id: 'meta-media-1',
-          header_media_url: 'https://cdn/template-default.jpg',
-        }),
+        values: expect.objectContaining({ header_media_url: 'https://cdn/template-default.jpg' }),
+      })
+    );
+    expect(writes).toContainEqual(
+      expect.objectContaining({
+        table: 'broadcasts',
+        op: 'update',
+        values: expect.objectContaining({ status: 'draft', header_media_id: 'meta-media-1' }),
       })
     );
   });
 
-  it('persists nothing when the media upload fails', async () => {
+  it('removes the broadcast again when the media upload fails', async () => {
     uploadMediaFromUrl.mockRejectedValue(new Error('Meta says no'));
     const { db, writes } = makeDb({
       contacts: { rows: [] },
@@ -453,7 +465,11 @@ describe('createBroadcast contact resolution', () => {
         recipients: [{ to: '+14155550101' }],
       })
     ).rejects.toMatchObject({ code: 'media_upload_failed', status: 502 });
-    expect(writes.filter((w) => w.table === 'broadcasts')).toHaveLength(0);
+    expect(writes.filter((w) => w.table === 'broadcasts').map((w) => w.op)).toEqual([
+      'insert',
+      'delete',
+    ]);
+    expect(writes.some((w) => w.table === 'broadcast_recipients')).toBe(false);
   });
 
   it('reuses an existing contact instead of creating a duplicate', async () => {
@@ -577,8 +593,12 @@ describe('createBroadcast from the dashboard', () => {
       expect.objectContaining({ contact_id: 'c-2', template_params: ['Ann'] }),
     ]);
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
-    expect(insert?.values).toMatchObject({ name: 'Christmas', status: 'draft', total_recipients: 2 });
-    expect(writes.some((w) => w.table === 'broadcasts' && w.op === 'update')).toBe(false);
+    expect(insert?.values).toMatchObject({ name: 'Christmas', status: 'preparing', total_recipients: 0 });
+    // Saved first so it shows in the list, then made a draft once its people are in.
+    const updates = writes.filter((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(updates.map((w) => w.values)).toEqual([
+      expect.objectContaining({ status: 'draft', total_recipients: 2 }),
+    ]);
   });
 
   it('answers 409 when the same broadcast id is saved twice', async () => {
@@ -595,12 +615,43 @@ describe('createBroadcast from the dashboard', () => {
     ).rejects.toMatchObject({ code: 'already_saved', status: 409 });
   });
 
+  it('is saved as preparing before its audience is looked up', async () => {
+    const { db, writes } = dashboardDb();
+    let savedFirst = false;
+    await createBroadcast(db, 'acc', 'user', {
+      draft: true,
+      templateName: 'promo',
+      contacts: async () => {
+        savedFirst = writes.some((w) => w.table === 'broadcasts' && w.values.status === 'preparing');
+        return [{ contactId: 'c-1', params: [] }];
+      },
+    });
+    expect(savedFirst).toBe(true);
+  });
+
+  it('removes the broadcast again when its people cannot be saved', async () => {
+    const { db, writes } = dashboardDb({
+      broadcast_recipients: { updateError: () => ({ message: 'boom' }) },
+    });
+    await expect(
+      createBroadcast(db, 'acc', 'user', {
+        draft: true,
+        templateName: 'promo',
+        contacts: [{ contactId: 'c-1', params: [] }],
+      })
+    ).rejects.toMatchObject({ code: 'internal', status: 500 });
+    expect(writes.filter((w) => w.table === 'broadcasts').map((w) => w.op)).toEqual([
+      'insert',
+      'delete',
+    ]);
+  });
+
   it('refuses to start an audience with nobody in it', async () => {
     const { db, writes } = dashboardDb();
     await expect(
       createBroadcast(db, 'acc', 'user', { templateName: 'promo', contacts: [] })
     ).rejects.toMatchObject({ code: 'bad_request', status: 400 });
-    expect(writes).toEqual([]);
+    expect(writes.map((w) => w.op)).toEqual(['insert', 'delete']);
   });
 });
 
@@ -2358,9 +2409,12 @@ describe('createBroadcast with scheduledAt', () => {
     expect(plan.accepted).toBe(2);
     expect(plan.scheduledAt).toBe(when);
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
-    expect(insert?.values).toMatchObject({ status: 'draft', total_recipients: 2 });
-    const scheduled = writes.find((w) => w.table === 'broadcasts' && w.op === 'update');
-    expect(scheduled?.values).toEqual({ status: 'scheduled', scheduled_at: when });
+    expect(insert?.values).toMatchObject({ status: 'preparing' });
+    const updates = writes.filter((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(updates.map((w) => w.values)).toEqual([
+      expect.objectContaining({ status: 'draft', total_recipients: 2 }),
+      { status: 'scheduled', scheduled_at: when },
+    ]);
     const rows = writes.find((w) => w.table === 'broadcast_recipients' && w.op === 'insert');
     expect(rows?.values.batch).toHaveLength(2);
     expect(sendTemplateMessage).not.toHaveBeenCalled();
@@ -2392,7 +2446,8 @@ describe('createBroadcast with scheduledAt', () => {
     expect(uploadMediaFromUrl).not.toHaveBeenCalled();
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
     expect(insert?.values).toMatchObject({ header_media_url: 'https://cdn.example.com/a.jpg' });
-    expect(insert?.values).toMatchObject({ header_media_id: null });
+    const ready = writes.find((w) => w.table === 'broadcasts' && w.op === 'update');
+    expect(ready?.values).toMatchObject({ header_media_id: null });
   });
 
   it.each([

@@ -742,6 +742,7 @@
       "searchPlaceholder": "방송, 템플릿 또는 연락처 태그 검색…"
     },
     "status": {
+      "preparing": "준비 중",
       "draft": "초안",
       "scheduled": "예약됨",
       "sending": "전송 중",

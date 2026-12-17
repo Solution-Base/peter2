@@ -76,14 +76,17 @@ describe('POST /api/broadcasts', () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: 'b-1', status: 'sending', scheduled_at: null, total_recipients: 1 });
-    expect(mocks.resolveAudienceRecipients).toHaveBeenCalledWith(
-      context.supabase, 'account-1', 'user-1', AUDIENCE, BODY.variables
-    );
     expect(mocks.createBroadcast).toHaveBeenCalledWith(
       context.supabase,
       'account-1',
       'user-1',
-      expect.objectContaining({ id: 'b-1', name: 'Christmas', templateName: 'promo', contacts: CONTACTS, draft: false })
+      expect.objectContaining({ id: 'b-1', name: 'Christmas', templateName: 'promo', draft: false })
+    );
+    // The audience is looked up by createBroadcast, after the broadcast is saved.
+    expect(mocks.resolveAudienceRecipients).not.toHaveBeenCalled();
+    await expect(mocks.createBroadcast.mock.calls[0][3].contacts()).resolves.toEqual(CONTACTS);
+    expect(mocks.resolveAudienceRecipients).toHaveBeenCalledWith(
+      context.supabase, 'account-1', 'user-1', AUDIENCE, BODY.variables
     );
     expect(mocks.after).toHaveBeenCalledTimes(1);
   });

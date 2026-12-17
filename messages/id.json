@@ -742,6 +742,7 @@
       "searchPlaceholder": "Cari broadcast, template, atau tag kontak…"
     },
     "status": {
+      "preparing": "Menyiapkan",
       "draft": "Draf",
       "scheduled": "Terjadwal",
       "sending": "Mengirim",

@@ -742,6 +742,7 @@
       "searchPlaceholder": "Search by broadcast, template, or contact tag…"
     },
     "status": {
+      "preparing": "Preparing",
       "draft": "Draft",
       "scheduled": "Scheduled",
       "sending": "Sending",

@@ -18,12 +18,17 @@ export interface StatusDisplay {
   classes: string;
   /**
    * Set true for statuses that should pulse in the UI to convey
-   * "live / in-flight" — currently only `sending`.
+   * "live / in-flight": `preparing` and `sending`.
    */
   pulse?: boolean;
 }
 
 export const broadcastStatusConfig: Record<BroadcastStatus, StatusDisplay> = {
+  preparing: {
+    label: "preparing",
+    classes: "bg-slate-500/10 text-muted-foreground border-slate-500/20",
+    pulse: true,
+  },
   draft: {
     label: "draft",
     classes: "bg-slate-500/10 text-muted-foreground border-slate-500/20",

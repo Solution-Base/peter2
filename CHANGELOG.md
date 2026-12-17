@@ -99,6 +99,9 @@ and polish.
 - Contact CSV imports run on the server, so closing the window no
   longer stops one partway. Needs
   `supabase/migrations/080_contact_imports.sql`.
+- A new broadcast shows in the list as *Preparing* as soon as it is
+  sent or scheduled, while its people are found and saved. Needs
+  `supabase/migrations/081_broadcast_preparing.sql`.
 
 ### Fixed
 
