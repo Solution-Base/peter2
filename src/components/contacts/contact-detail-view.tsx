@@ -375,26 +375,16 @@ export function ContactDetailView({
     setSavingCustom(true);
 
     try {
-      // Delete existing values and re-insert
-      await supabase
-        .from('contact_custom_values')
-        .delete()
-        .eq('contact_id', contactId);
-
-      const rows = Object.entries(customValues)
-        .filter(([, val]) => val.trim())
-        .map(([fieldId, val]) => ({
-          contact_id: contactId,
-          custom_field_id: fieldId,
-          value: val.trim(),
-        }));
-
-      if (rows.length > 0) {
-        const { error } = await supabase
-          .from('contact_custom_values')
-          .insert(rows);
-        if (error) throw error;
-      }
+      const values = Object.fromEntries(
+        Object.entries(customValues)
+          .map(([fieldId, val]) => [fieldId, val.trim()])
+          .filter(([, val]) => val),
+      );
+      const { error } = await supabase.rpc('save_contact_custom_values', {
+        p_contact_id: contactId,
+        p_values: values,
+      });
+      if (error) throw error;
 
       toast.success(t('toastCustomFieldsSaved'));
     } catch {

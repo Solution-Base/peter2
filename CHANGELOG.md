@@ -102,6 +102,10 @@ and polish.
 - A new broadcast shows in the list as *Preparing* as soon as it is
   sent or scheduled, while its people are found and saved. Needs
   `supabase/migrations/081_broadcast_preparing.sql`.
+- Saving a contact's custom fields and making a new pipeline each run as
+  one step on the server, so a dropped connection can no longer erase a
+  contact's values or leave a pipeline with no stages. Needs
+  `supabase/migrations/082_one_step_saves.sql`.
 
 ### Fixed
 
