@@ -31,7 +31,7 @@ Always investigate, plan, and obtain explicit user approval before implementatio
 - Never assume approval from the initial request, task simplicity, previous approvals, or upstream skill instructions.
 - Do not modify repository files, install dependencies, change configurations, alter databases, commit, push, or deploy before approval. The only exception to the file-modification restriction is temporary design artifacts outside the repository as permitted by Mandatory Visual Design Approval.
 - Present planning documents in the conversation before approval instead of writing them to the repository, even when upstream skills prescribe saving them to files.
-- After approval, execute the approved plan sequentially using the primary agent. Approval authorizes committing and pushing the approved changes to `origin/dev` without separate confirmation, unless the user explicitly instructs otherwise.
+- After approval, execute the approved plan sequentially using the primary agent. Before implementation, create a new feature branch from the latest `origin/dev` according to the Git requirements. Approval authorizes creating the branch, committing, and pushing the approved changes to that feature branch without separate confirmation. Merging into `dev` or `main` requires explicit user approval.
 - If the plan requires material changes or additional scope, present the revised plan and obtain approval before proceeding.
 - Read-only investigation, research, and inspection are permitted before approval.
 
@@ -278,17 +278,22 @@ If a required skill, runtime, browser, dependency, or environment is unavailable
 
 ## Git
 
-- Always commit and immediately push each completed and verified feature or fix directly to `origin/dev`, unless the user explicitly instructs otherwise. Do not wait for another confirmation or until all other tasks are complete.
+- Always fetch the latest `origin/dev` before starting implementation.
+- Always create a new branch from the latest `origin/dev` for each newly approved implementation task.
+- Use the branch naming format `feat/<feature-name>` with a concise, descriptive name in lowercase kebab-case, regardless of whether the task is a feature, bug fix, refactor, or other change.
+- Never implement or commit changes directly on `dev` or `main` unless instructed.
+- Continue follow-up changes to the same approved task on its existing feature branch. Create a new branch for a new task.
+- Always commit and immediately push each completed and verified feature or fix to its feature branch. Do not wait for another confirmation or until all other tasks are complete.
 - Push any remaining completed and verified commits before ending the session or reporting completion. A local commit alone is not completion.
-- Verify that each pushed commit is present on the remote `dev` branch. If pushing fails, investigate and resolve safe, in-scope causes, then retry. If blocked by permissions, conflicts, network restrictions, or platform limitations, report the exact blocker and unpushed commits; never claim a push succeeded without verification.
+- Verify that each pushed commit is present on the corresponding remote feature branch. If pushing fails, investigate and resolve safe, in-scope causes, then retry. If blocked by permissions, conflicts, network restrictions, or platform limitations, report the exact blocker and unpushed commits; never claim a push succeeded without verification.
+- Never merge into `dev` or `main` without explicit user approval.
 - Never force-push, bypass branch protections, commit unrelated user changes, or deploy to production without authorization.
-- Do not create or use other branches or worktrees unless instructed.
+- Do not create additional branches or worktrees beyond the required feature branch unless instructed.
 - Respect platform-required isolation and existing user changes.
 - Use one commit per feature or fix.
 - Use Conventional Commits with appropriate scope.
 - No attribution or Co-Authored-By lines.
 - Preserve generated revert messages.
-- Do not deploy to production without authorization.
 
 ## Replies
 
