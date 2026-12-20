@@ -10,11 +10,13 @@ vi.mock('next/server', async (importOriginal) => ({
 const planBroadcastStart = vi.hoisted(() => vi.fn());
 const deliverBroadcast = vi.hoisted(() => vi.fn());
 const finalizeBroadcastStatus = vi.hoisted(() => vi.fn());
+const closeStalledBroadcasts = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/whatsapp/broadcast-core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/whatsapp/broadcast-core')>()),
   planBroadcastStart,
   deliverBroadcast,
   finalizeBroadcastStatus,
+  closeStalledBroadcasts,
 }));
 
 // The route first moves late broadcasts back to draft with
@@ -70,6 +72,8 @@ beforeEach(() => {
   });
   planBroadcastStart.mockReset();
   planBroadcastStart.mockResolvedValue(plan(2));
+  closeStalledBroadcasts.mockReset();
+  closeStalledBroadcasts.mockResolvedValue(0);
 });
 
 afterEach(() => {
@@ -90,6 +94,15 @@ describe('GET /api/broadcasts/cron', () => {
     expect(admin.from).not.toHaveBeenCalled();
   });
 
+  it('closes stalled sends on every run and reports how many', async () => {
+    closeStalledBroadcasts.mockResolvedValue(3);
+
+    const res = await GET(request('shh'));
+
+    expect(closeStalledBroadcasts).toHaveBeenCalledWith(admin);
+    expect(await res.json()).toEqual({ started: 0, skipped: 0, closed: 3 });
+  });
+
   it('starts every due broadcast and hands each plan to the fan-out', async () => {
     due = {
       data: [
@@ -101,7 +114,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 2, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 2, skipped: 0, closed: 0 });
     // Each claim carries the scan's own time, so a schedule moved later
     // after the scan is not started.
     const scanTime = filters.find(([op, col]) => op === 'lte' && col === 'scheduled_at')![2];
@@ -137,7 +150,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 0, skipped: 2 });
+    expect(await res.json()).toEqual({ started: 0, skipped: 2, closed: 0 });
     // Its time stays, so the broadcast page can say when it was due.
     expect(updates).toEqual([{ status: 'draft' }]);
     // Only a still-scheduled row older than the cutoff is touched.
@@ -154,7 +167,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, closed: 0 });
     expect(error).toHaveBeenCalled();
   });
 
@@ -173,7 +186,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, closed: 0 });
     expect(error).not.toHaveBeenCalled();
   });
 
@@ -190,7 +203,7 @@ describe('GET /api/broadcasts/cron', () => {
 
     const res = await GET(request('shh'));
 
-    expect(await res.json()).toEqual({ started: 1, skipped: 0 });
+    expect(await res.json()).toEqual({ started: 1, skipped: 0, closed: 0 });
     expect(error).toHaveBeenCalled();
   });
 

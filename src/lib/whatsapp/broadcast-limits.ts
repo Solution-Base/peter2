@@ -64,6 +64,10 @@ export const META_SEND_TIMEOUT_MS = 10_000;
 export const DISPATCH_STALE_MS = 60_000;
 export const STOP_CHECK_INTERVAL_MS = 2_000;
 export const STOP_DRAIN_POLL_INTERVAL_MS = 250;
+/** How often a running send records that it is still alive. */
+export const SEND_HEARTBEAT_INTERVAL_MS = 30_000;
+/** A send silent for this long died (a restart, a crash) and is closed by the cron. */
+export const SEND_STALLED_AFTER_MS = 5 * 60_000;
 
 export const MAX_BROADCAST_SEND_MPS = 1_000;
 export const DEFAULT_BROADCAST_SEND_MPS = 2;

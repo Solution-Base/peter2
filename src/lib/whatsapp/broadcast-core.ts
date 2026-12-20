@@ -32,6 +32,8 @@ import {
   META_SEND_TIMEOUT_MS,
   STOP_CHECK_INTERVAL_MS,
   STOP_DRAIN_POLL_INTERVAL_MS,
+  SEND_HEARTBEAT_INTERVAL_MS,
+  SEND_STALLED_AFTER_MS,
 } from '@/lib/whatsapp/broadcast-limits';
 import {
   toMetaPhone,
@@ -780,6 +782,11 @@ export async function planBroadcastRetry(
         error_message: null,
         attempt_count: attemptCount,
         last_attempt_at: claimedAt,
+        // A late or repeated status report for the previous try matches
+        // on this id; left in place it could move the new try off
+        // 'pending' before it is sent.
+        whatsapp_message_id: null,
+        dispatch_started_at: null,
       })
       .eq('id', row.id)
       .eq('status', 'failed')
@@ -1098,15 +1105,30 @@ export async function planBroadcastStart(
 }
 
 const SEND_WINDOW_ELAPSED = 'Send window elapsed — retry again';
+const STOPPED = 'Stopped — retry to resume';
+const INTERRUPTED = 'Interrupted — retry to resume';
+const MAX_STALLED_PER_RUN = 10;
 
-/** True once something other than a running fan-out moved the broadcast off 'sending'. */
-async function wasStopped(db: SupabaseClient, broadcastId: string): Promise<boolean> {
+/**
+ * True once this run no longer owns the broadcast: something moved it
+ * off 'sending' (a stop, the stalled-send check), or a newer run started.
+ */
+async function runEnded(
+  db: SupabaseClient,
+  broadcastId: string,
+  runStartedAt: string | null | undefined
+): Promise<boolean> {
   const { data } = await db
     .from('broadcasts')
-    .select('status')
+    .select('status, started_at')
     .eq('id', broadcastId)
     .maybeSingle();
-  return typeof data?.status === 'string' && data.status !== 'sending';
+  if (typeof data?.status === 'string' && data.status !== 'sending') return true;
+  return (
+    typeof runStartedAt === 'string' &&
+    typeof data?.started_at === 'string' &&
+    Date.parse(data.started_at) !== Date.parse(runStartedAt)
+  );
 }
 
 /**
@@ -1136,11 +1158,25 @@ export async function stopBroadcast(
     throw new BroadcastError('conflict', 'This broadcast is not sending.', 409);
   }
 
+  await failUnsentAndClose(db, broadcastId, STOPPED, broadcast.started_at);
+}
+
+/**
+ * Fail every recipient this run has not handed to WhatsApp yet, wait for
+ * the ones already on their way to settle, then close the broadcast. The
+ * failed rows carry `message`, and Retry resumes them.
+ */
+async function failUnsentAndClose(
+  db: SupabaseClient,
+  broadcastId: string,
+  message: string,
+  startedAt: string | null
+): Promise<void> {
   const { error: updateError } = await db
     .from('broadcast_recipients')
     .update({
       status: 'failed',
-      error_message: 'Stopped — retry to resume',
+      error_message: message,
       dispatch_started_at: null,
     })
     .eq('broadcast_id', broadcastId)
@@ -1164,7 +1200,57 @@ export async function stopBroadcast(
     }
     await sleep(STOP_DRAIN_POLL_INTERVAL_MS);
   }
-  await finalizeBroadcastStatus(db, broadcastId, 0, true, broadcast.started_at);
+  await finalizeBroadcastStatus(db, broadcastId, 0, true, startedAt);
+}
+
+/**
+ * Close sends that stopped making progress, which happens when the server
+ * restarts or crashes mid-send: nothing is left to finish them, so they
+ * would show "Sending" at the same percentage forever. A live send writes
+ * `send_heartbeat_at` every SEND_HEARTBEAT_INTERVAL_MS. Unsent recipients
+ * become failed, like a stop, so Retry resumes them. Returns how many
+ * broadcasts were closed.
+ */
+export async function closeStalledBroadcasts(
+  db: SupabaseClient,
+  now = Date.now()
+): Promise<number> {
+  const cutoff = new Date(now - SEND_STALLED_AFTER_MS).toISOString();
+  const stale = `send_heartbeat_at.is.null,send_heartbeat_at.lt.${cutoff}`;
+  const { data: stalled, error } = await db
+    .from('broadcasts')
+    .select('id, started_at')
+    .eq('status', 'sending')
+    .lt('started_at', cutoff)
+    .or(stale)
+    .limit(MAX_STALLED_PER_RUN);
+  if (error) {
+    console.error('[broadcast-core] stalled scan failed:', error.message);
+    return 0;
+  }
+
+  let closed = 0;
+  for (const row of stalled ?? []) {
+    // Compare-and-set so two cron runs can't both close it, and a send
+    // that wrote a heartbeat since the scan keeps going.
+    const { data: claimed } = await db
+      .from('broadcasts')
+      .update({ send_heartbeat_at: new Date(now).toISOString() })
+      .eq('id', row.id)
+      .eq('status', 'sending')
+      .eq('started_at', row.started_at)
+      .or(stale)
+      .select('id');
+    if (!claimed?.length) continue;
+    try {
+      await failUnsentAndClose(db, row.id as string, INTERRUPTED, row.started_at as string);
+      closed++;
+      log.warn('stalled send closed', { broadcast: row.id });
+    } catch (err) {
+      console.error(`[broadcast-core] could not close stalled send ${row.id}:`, err);
+    }
+  }
+  return closed;
 }
 
 /**
@@ -1192,6 +1278,7 @@ export async function deliverBroadcast(
   let stopped = false;
   const startedAt = Date.now();
   let lastStopCheck = startedAt;
+  let lastHeartbeat = startedAt;
   let nextRecipient = 0;
   let nextSendAt = 0;
   let turn = Promise.resolve();
@@ -1228,7 +1315,10 @@ export async function deliverBroadcast(
       return;
     }
     if (!owned?.length) {
-      superseded = true;
+      // Only this row moved on (a late status report, a stop): skip it.
+      // Whether the whole run still owns the broadcast is the stop
+      // check's call, not one row's.
+      log.info('recipient skipped, no longer waiting', { broadcast: plan.broadcastId, recipient: recipient.recipientRowId });
       return;
     }
 
@@ -1271,10 +1361,16 @@ export async function deliverBroadcast(
           }
           if (Date.now() - lastStopCheck >= STOP_CHECK_INTERVAL_MS) {
             lastStopCheck = Date.now();
-            if (await wasStopped(db, plan.broadcastId)) stopped = superseded = true;
+            if (await runEnded(db, plan.broadcastId, plan.runStartedAt)) stopped = superseded = true;
+            else if (Date.now() - lastHeartbeat >= SEND_HEARTBEAT_INTERVAL_MS) {
+              lastHeartbeat = Date.now();
+              await db.from('broadcasts')
+                .update({ send_heartbeat_at: new Date(lastHeartbeat).toISOString() })
+                .eq('id', plan.broadcastId).eq('status', 'sending');
+            }
           }
           if (stopped) {
-            lastError = 'Stopped — retry to resume';
+            lastError = STOPPED;
             return;
           }
 
