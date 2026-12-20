@@ -11,7 +11,7 @@ import {
 import { sessionWindow } from '@/lib/inbox/session-window';
 import { cn } from '@/lib/utils';
 import type { Conversation, ConversationStatus, Tag } from '@/types';
-import { ChevronDown, X, Clock } from 'lucide-react';
+import { ArrowUp, ChevronDown, X, Clock } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { useTranslations } from 'next-intl';
 import { SearchInput } from '@/components/ui/search-input';
@@ -45,6 +45,12 @@ interface ConversationListProps {
    * for the next full resync.
    */
   latestInbound?: { conversationId: string; at: string } | null;
+  /** Increment to reload just the page on screen (new activity elsewhere). */
+  refreshToken?: number;
+  /** Told the page on screen whenever it changes. */
+  onPageChange?: (page: number) => void;
+  /** Chats with new activity since leaving the first page, which now sit there. */
+  newOnFirstPage?: number;
 }
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
@@ -62,6 +68,9 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
   latestInbound = null,
+  refreshToken = 0,
+  onPageChange,
+  newOnFirstPage = 0,
 }: ConversationListProps) {
   const t = useTranslations('Inbox.conversationList');
   const tActivity = useTranslations('Activity');
@@ -113,6 +122,9 @@ export function ConversationList({
     selectedCompany,
   ]);
   const { page, setPage } = useListPage(total, 25, filterKey);
+  useEffect(() => {
+    onPageChange?.(page);
+  }, [page, onPageChange]);
   const loadedPage = useRef('');
 
   // Keep the latest callback in a ref so the fetch effect below can
@@ -181,6 +193,7 @@ export function ConversationList({
     };
   }, [
     resyncToken,
+    refreshToken,
     filterKey,
     page,
     filter,
@@ -514,6 +527,20 @@ export function ConversationList({
           every conversation instead of shrinking to the remaining
           space — the list then overflows and gets clipped by the
           parent's overflow-hidden with no scrollbar (issue #229). */}
+      {page > 0 && newOnFirstPage > 0 && (
+        <div className="border-border border-b p-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-9 w-full"
+            onClick={() => setPage(0)}
+          >
+            <ArrowUp className="size-4" aria-hidden />
+            {t('newOnFirstPage', { count: newOnFirstPage })}
+          </Button>
+        </div>
+      )}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
           <div

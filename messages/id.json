@@ -158,7 +158,8 @@
       "untagged": "Tanpa tag",
       "loadError": "Percakapan tidak dapat dimuat. Silakan coba lagi.",
       "refreshError": "Percakapan tidak dapat diperbarui. Daftar mungkin belum terkini.",
-      "retry": "Coba lagi"
+      "retry": "Coba lagi",
+      "newOnFirstPage": "{count, plural, other {# obrolan}} dengan pesan baru di halaman 1"
     },
     "messageThread": {
       "backToConversations": "Kembali ke percakapan",

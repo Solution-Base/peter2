@@ -158,7 +158,8 @@
       "untagged": "Untagged",
       "loadError": "Could not load conversations. Please try again.",
       "refreshError": "Could not refresh conversations. The list may be out of date.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "newOnFirstPage": "{count, plural, one {# chat} other {# chats}} with new messages on page 1"
     },
     "messageThread": {
       "backToConversations": "Back to conversations",
