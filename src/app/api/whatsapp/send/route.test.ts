@@ -333,4 +333,31 @@ describe('POST /api/whatsapp/send — role enforcement', () => {
     expect(res.status).toBe(403);
     expect(sendTemplateMessage).not.toHaveBeenCalled();
   });
+
+  it('keeps a message that WhatsApp refused in the chat, marked failed', async () => {
+    existingConversation = {
+      id: 'conv-existing',
+      account_id: 'acct-1',
+      contact_id: 'contact-1',
+      contact: CONTACT,
+    };
+    sendTemplateMessage.mockRejectedValueOnce(
+      new Error('(#131026) undeliverable')
+    );
+
+    const res = await postContactTemplate({ content_text: 'Hi Acme' });
+    const json = await res.json();
+
+    expect(res.status).toBe(502);
+    expect(json.kept_message_id).toBe('msg-1');
+    expect(messageInserts).toHaveLength(1);
+    expect(messageInserts[0]).toMatchObject({
+      conversation_id: 'conv-existing',
+      content_type: 'template',
+      content_text: 'Hi Acme',
+      status: 'failed',
+    });
+    // Nothing reached the customer, so there is no WhatsApp id.
+    expect(messageInserts[0]).not.toHaveProperty('message_id');
+  });
 });

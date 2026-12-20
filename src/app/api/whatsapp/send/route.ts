@@ -176,6 +176,7 @@ export async function POST(request: Request) {
         templateMessageParams: template_message_params,
         interactivePayload: interactive_payload,
         replyToMessageId: reply_to_message_id,
+        keepFailed: true,
       });
 
       return NextResponse.json({
@@ -186,7 +187,13 @@ export async function POST(request: Request) {
     } catch (err) {
       if (err instanceof SendMessageError) {
         return NextResponse.json(
-          { error: err.message },
+          {
+            error: err.message,
+            // The failed message stays in the chat under this id.
+            ...(err.keptMessageId
+              ? { kept_message_id: err.keptMessageId }
+              : {}),
+          },
           { status: err.status }
         );
       }
