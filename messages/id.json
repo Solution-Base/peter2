@@ -1097,6 +1097,12 @@
       "message": "Pesan · {template}",
       "confirm": "Coba lagi {count, plural, other {# penerima}}",
       "confirmOne": "Coba lagi penerima ini"
+    },
+    "sender": {
+      "from": "Dari",
+      "pending": "Nama tampilan “{name}” masih ditinjau Meta, jadi pelanggan melihat nomor Anda.",
+      "notApproved": "Nama tampilan “{name}” tidak disetujui Meta, jadi pelanggan melihat nomor Anda.",
+      "noName": "Nomor ini belum punya nama tampilan yang disetujui, jadi pelanggan melihat nomor Anda."
     }
   },
   "Automations": {

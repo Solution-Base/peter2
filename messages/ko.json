@@ -1097,6 +1097,12 @@
       "message": "메시지 · {template}",
       "confirm": "{count, plural, other {#명}}에게 다시 보내기",
       "confirmOne": "이 수신자에게 다시 보내기"
+    },
+    "sender": {
+      "from": "보낸 사람",
+      "pending": "표시 이름 “{name}”이(가) 아직 Meta 검토 중이라 고객에게는 번호가 표시됩니다.",
+      "notApproved": "표시 이름 “{name}”이(가) Meta 승인을 받지 못해 고객에게는 번호가 표시됩니다.",
+      "noName": "이 번호에는 승인된 표시 이름이 없어 고객에게 번호가 표시됩니다."
     }
   },
   "Automations": {

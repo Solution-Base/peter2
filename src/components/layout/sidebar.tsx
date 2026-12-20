@@ -4,11 +4,12 @@ import Image from 'next/image';
 import Link from 'next/link';
 import packageJson from '../../../package.json';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import { NavigationIcon } from './navigation-icon';
 import { useAuth } from '@/hooks/use-auth';
 import { useTotalUnread } from '@/hooks/use-total-unread';
+import { useWhatsAppProfile } from '@/hooks/use-whatsapp-profile';
 import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 import { usePendingTemplates } from '@/hooks/use-pending-templates';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -116,30 +117,9 @@ import { useTranslations } from 'next-intl';
 export function Sidebar({ open = false, onClose }: SidebarProps) {
   const t = useTranslations('Sidebar');
   const pathname = usePathname();
-  const { account, accountId, accountRole } = useAuth();
-  const [whatsappProfile, setWhatsappProfile] = useState<{
-    accountId: string;
-    name?: string | null;
-    avatarUrl?: string | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!accountId) return;
-    const controller = new AbortController();
-    fetch('/api/whatsapp/profile', {
-      signal: controller.signal,
-      cache: 'no-store',
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((profile) => {
-        if (profile && !controller.signal.aborted)
-          setWhatsappProfile({ accountId, ...profile });
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, [accountId]);
+  const { account, accountRole } = useAuth();
+  const { profile: identity } = useWhatsAppProfile();
   const totalUnread = useTotalUnread();
-  const identity =
-    whatsappProfile?.accountId === accountId ? whatsappProfile : null;
   const accountName =
     identity?.name || account?.ownerName || account?.name.split('@')[0];
   const ownerAvatarUrl = identity?.avatarUrl || account?.ownerAvatarUrl || null;

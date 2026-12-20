@@ -1097,6 +1097,12 @@
       "message": "Message · {template}",
       "confirm": "Retry {count, plural, one {# recipient} other {# recipients}}",
       "confirmOne": "Retry this recipient"
+    },
+    "sender": {
+      "from": "From",
+      "pending": "Your display name “{name}” is still in review with Meta, so customers see your number instead.",
+      "notApproved": "Your display name “{name}” isn't approved by Meta, so customers see your number instead.",
+      "noName": "This number has no approved display name, so customers see your number."
     }
   },
   "Automations": {
