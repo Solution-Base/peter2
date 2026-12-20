@@ -112,10 +112,11 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
-import { useTranslations } from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 
 export function Sidebar({ open = false, onClose }: SidebarProps) {
   const t = useTranslations('Sidebar');
+  const format = useFormatter();
   const pathname = usePathname();
   const { account, accountRole } = useAuth();
   const { profile: identity } = useWhatsAppProfile();
@@ -244,9 +245,9 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
                         aria-label={t('unreadMessages', {
                           count: totalUnread,
                         })}
-                        className="bg-primary text-primary-foreground flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-semibold"
+                        className="bg-primary text-primary-foreground flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums"
                       >
-                        {totalUnread > 99 ? '99+' : totalUnread}
+                        {format.number(totalUnread)}
                       </span>
                     )}
                     {showNotificationBadge && (
