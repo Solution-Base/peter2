@@ -71,6 +71,7 @@ export default function NewBroadcastPage() {
   >({});
   const [headerMedia, setHeaderMedia] = useState<HeaderMedia>(NO_HEADER_MEDIA);
   const [name, setName] = useState('');
+  const [sendSpeed, setSendSpeed] = useState('');
 
   // Anything chosen so far would be lost by leaving; ask first.
   const { release, confirmLeave } = useLeaveGuard(
@@ -129,6 +130,7 @@ export default function NewBroadcastPage() {
         variables,
         headerMediaUrl: headerMedia.url,
         headerMediaId: headerMedia.mediaId,
+        sendMps: Number(sendSpeed),
         scheduledAt,
       });
       await release();
@@ -328,6 +330,8 @@ export default function NewBroadcastPage() {
               variables={variables}
               headerMediaUrl={headerMedia.url}
               headerMediaId={headerMedia.mediaId}
+              sendSpeed={sendSpeed}
+              onSendSpeedChange={setSendSpeed}
               onSend={() => handleSend()}
               onSchedule={handleSend}
               onSaveDraft={handleSaveDraft}

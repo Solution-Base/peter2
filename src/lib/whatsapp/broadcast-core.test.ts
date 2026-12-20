@@ -1782,6 +1782,36 @@ describe('deliverBroadcast', () => {
     }
   );
 
+  it('picks up a speed changed on the broadcast while it is sending', async () => {
+    vi.useFakeTimers({ now: 10_000 });
+    try {
+      const at: number[] = [];
+      sendTemplateMessage.mockImplementation(async () => {
+        at.push(Date.now());
+        return { messageId: 'wamid.x' };
+      });
+      const many = Array.from({ length: 20 }, (_, i) => ({
+        recipientRowId: `rec-${i}`,
+        attemptCount: 1,
+        phone: '14155550123',
+        params: [] as string[],
+      }));
+      // Saved as 10 per second after the send started at 2 per second.
+      const { db } = makeDb({
+        broadcasts: { rows: [{ status: 'sending', send_mps: 10, sent_count: 20 }] },
+      });
+      const result = deliverBroadcast(db, plan({ planned: many, sendMps: 2 }));
+      await vi.runAllTimersAsync();
+      await result;
+
+      const gaps = at.slice(1).map((time, i) => time - at[i]);
+      expect(gaps.slice(0, 4)).toEqual([500, 500, 500, 500]);
+      expect(gaps.slice(-5)).toEqual([100, 100, 100, 100, 100]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['STANDARD', false, null, 500],
     ['STANDARD', false, 4, 250],
@@ -2041,6 +2071,27 @@ describe('attempt numbers in the plans', () => {
 
     expect(plan.sendMps).toBe(35);
     expect(plan.planned.map((p) => p.attemptCount)).toEqual([1, 2]);
+  });
+
+  it("a broadcast's own speed wins over the workspace speed", async () => {
+    const { db } = makeDb({
+      broadcasts: { rows: [sentBroadcast({ status: 'sending', send_mps: 12 })] },
+      broadcast_recipients: { rows: [pendingRow()] },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      accounts: { rows: [{ id: 'acc', broadcast_send_mps: 35 }] },
+      message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
+    });
+
+    expect((await planBroadcastSend(db, 'acc', 'b-1')).sendMps).toBe(12);
+
+    const retryDb = makeDb({
+      broadcasts: { rows: [sentBroadcast({ send_mps: 7 })] },
+      broadcast_recipients: { rows: [failedRow()] },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      accounts: { rows: [{ id: 'acc', broadcast_send_mps: 35 }] },
+      message_templates: { rows: [{ ...TEMPLATE_NO_VARS, header_type: 'text' }] },
+    });
+    expect((await planBroadcastRetry(retryDb.db, 'acc', 'b-1')).sendMps).toBe(7);
   });
 });
 

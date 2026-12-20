@@ -1041,7 +1041,8 @@
           "starting": "Starting to send…"
         },
         "savingCounts": "{done} of {total} saved · {remaining} remaining",
-        "previewUnavailable": "The message preview could not be loaded. Close this dialog and try again."
+        "previewUnavailable": "The message preview could not be loaded. Close this dialog and try again.",
+        "speedLoading": "Loading send speed…"
       },
       "contactList": {
         "title": "Recipients",
@@ -1979,7 +1980,8 @@
       "save": "Save broadcast speed",
       "saving": "Saving…",
       "saved": "Broadcast speed saved.",
-      "saveFailed": "Could not save the broadcast speed. Try again."
+      "saveFailed": "Could not save the broadcast speed. Try again.",
+      "startingSpeed": "Each new broadcast starts at this speed, and anyone who can send broadcasts can change it for that broadcast."
     },
     "deals": {
       "title": "Deals & currency",
@@ -2101,9 +2103,19 @@
     "title": "High speed: check each broadcast before you send it",
     "settingBody": "Sent messages can't be taken back. At {speed, number} per second, 1,000 contacts get a broadcast in about {duration}, and about {afterStop, number} more messages can still go out after you press Stop.",
     "sendBody": "At {speed, number} messages per second, {count, plural, one {this message goes} other {these # messages go}} out in about {duration}. Sent messages can't be taken back, and about {afterStop, number} more can still go out after you press Stop.",
-    "changeSpeed": "Change the speed in Settings",
-    "newTab": "(opens in a new tab)",
     "seconds": "{count, plural, one {# second} other {# seconds}}",
-    "minutes": "{count, plural, one {# minute} other {# minutes}}"
+    "minutes": "{count, plural, one {# minute} other {# minutes}}",
+    "fieldLabel": "Send speed",
+    "perSecond": "messages per second",
+    "value": "{speed, number} per second",
+    "durationFor": "About {duration} for {count, plural, one {# person} other {# people}}.",
+    "limit": "WhatsApp allows up to {max, number} per second for this number.",
+    "limitFallback": "WhatsApp’s limit is unavailable, so up to {max, number} per second.",
+    "tooHigh": "Choose {max} per second or less.",
+    "change": "Change",
+    "save": "Save speed",
+    "cancel": "Cancel",
+    "saveFailed": "Could not save the speed. Try again.",
+    "appliesSoon": "A send that is running switches to the new speed within a few seconds."
   }
 }

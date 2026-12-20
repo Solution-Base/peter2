@@ -66,6 +66,8 @@ import { SearchInput } from '@/components/ui/search-input';
 import { ListPagination, useListPage } from '@/components/ui/list-pagination';
 import { broadcastRunProgress } from '@/lib/broadcasts/run-progress';
 import { BroadcastDuration } from '@/components/broadcasts/broadcast-timing';
+import { BroadcastSpeedControl } from '@/components/broadcasts/send-speed';
+import { useBroadcastSpeedSettings } from '@/components/broadcasts/speed-warning';
 import { fetchAllRows } from '@/lib/supabase/batching';
 import { cn } from '@/lib/utils';
 
@@ -209,6 +211,7 @@ export default function BroadcastDetailPage() {
   const tStatus = useTranslations('Broadcasts.status');
   const tList = useTranslations('Broadcasts.page');
   const tTiming = useTranslations('Broadcasts.timing');
+  const tSpeed = useTranslations('BroadcastSpeed');
   const locale = useLocale();
   // Shared with the wizard's personalize step — same upload/URL
   // strings, same recommendation, so a retry prompt doesn't teach the
@@ -262,6 +265,7 @@ export default function BroadcastDetailPage() {
   } | null>(null);
 
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speedSettings = useBroadcastSpeedSettings(true);
 
   const refresh = useCallback(async () => {
     const sequence = ++refreshSequence.current;
@@ -620,6 +624,37 @@ export default function BroadcastDetailPage() {
   ) : (
     targetLabel
   );
+  const {
+    total: progressTotal,
+    done: progressDone,
+    percent: sendProgress,
+  } = broadcastRunProgress(broadcast);
+  const unsent =
+    broadcast.status === 'scheduled' ||
+    (broadcast.status === 'draft' && broadcast.total_recipients > 0);
+  const speedControl = (
+    <BroadcastSpeedControl
+      broadcastId={broadcast.id}
+      ownMps={broadcast.send_mps ?? null}
+      settings={speedSettings}
+      canEdit={canSend}
+      editable={
+        unsent || broadcast.status === 'sending' || broadcast.failed_count > 0
+      }
+      pendingCount={
+        broadcast.status === 'sending'
+          ? Math.max(0, progressTotal - progressDone)
+          : unsent
+            ? broadcast.total_recipients
+            : broadcast.failed_count
+      }
+      onSaved={(sendMps) =>
+        setBroadcast((current) =>
+          current ? { ...current, send_mps: sendMps } : current
+        )
+      }
+    />
+  );
   const campaignDetails = [
     ...(broadcast.started_at
       ? [
@@ -649,6 +684,7 @@ export default function BroadcastDetailPage() {
           },
         ]
       : []),
+    { label: tSpeed('fieldLabel'), value: speedControl },
   ];
   const statusChipClass = `items-center rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`;
   const ofAudience = t('stats.ofAudience', {
@@ -657,12 +693,6 @@ export default function BroadcastDetailPage() {
   const ofSent = t('stats.ofSent', { count: broadcast.sent_count });
   // The database leaves this null unless the broadcast used a tracked button.
   const clicks = broadcast.link_click_count;
-
-  const {
-    total: progressTotal,
-    done: progressDone,
-    percent: sendProgress,
-  } = broadcastRunProgress(broadcast);
 
   return (
     <div className="space-y-6">
@@ -1073,6 +1103,10 @@ export default function BroadcastDetailPage() {
             </>
           )}
         </div>
+      </div>
+      <div className="text-muted-foreground hidden items-start gap-2 text-sm sm:flex">
+        <span className="pt-0.5">{tSpeed('fieldLabel')}:</span>
+        {speedControl}
       </div>
       <SendConfirmationDialog
         open={retryConfirmation !== null}

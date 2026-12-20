@@ -51,6 +51,8 @@ interface BroadcastPayload {
   headerMediaUrl?: string;
   /** Meta media id from an already-uploaded file for the same header. */
   headerMediaId?: string;
+  /** This broadcast's speed in messages per second (wizard's last step). */
+  sendMps?: number;
   /**
    * ISO time to send at. When set, the broadcast and its recipients are
    * saved as 'scheduled' and nothing is sent now — the cron (or "Start
@@ -338,6 +340,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,
           },
+          send_mps: payload.sendMps ?? null,
           // A draft with a total of 0 is still being saved: nobody sees a
           // Start button for it and a start is refused (the total is set,
           // and it is scheduled, only after every recipient is saved).

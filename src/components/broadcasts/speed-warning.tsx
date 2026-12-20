@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { AlertTriangle, ExternalLink } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
@@ -14,13 +14,12 @@ import {
 import { cn } from '@/lib/utils';
 
 const SAMPLE_AUDIENCE = 1_000;
-const SETTINGS_HREF = '/settings?tab=broadcasts';
 
 const AMBER =
   'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200';
 const AMBER_TEXT = 'text-amber-900 dark:text-amber-200';
 
-function useDuration() {
+export function useDuration() {
   const t = useTranslations('BroadcastSpeed');
   return (count: number, mps: number) => {
     const { unit, value } = sendDuration(count, mps);
@@ -62,13 +61,17 @@ export function SpeedSettingWarning({
 }
 
 /**
- * The account's send speed as the next send will use it: the saved
- * setting, capped at WhatsApp's limit for the number. Read when `active`
- * turns on and again whenever the page comes back into view, so a
- * change made in Settings in another tab shows up here.
+ * The workspace speed (the starting speed for new broadcasts) and
+ * WhatsApp's limit for the number. Read when `active` turns on and again
+ * whenever the page comes back into view, so a change made in Settings in
+ * another tab shows up here.
  */
-export function useCurrentSendSpeed(active: boolean): number | null {
-  const [speed, setSpeed] = useState<number | null>(null);
+export function useBroadcastSpeedSettings(
+  active: boolean
+): BroadcastSpeedSettings | null {
+  const [settings, setSettings] = useState<BroadcastSpeedSettings | null>(
+    null
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -81,7 +84,7 @@ export function useCurrentSendSpeed(active: boolean): number | null {
         .then((response) => (response.ok ? response.json() : null))
         .then((data: BroadcastSpeedSettings | null) => {
           if (current.signal.aborted || !data) return;
-          setSpeed(Math.min(data.sendMps, data.maxMps));
+          setSettings(data);
         })
         .catch(() => {});
     };
@@ -98,14 +101,27 @@ export function useCurrentSendSpeed(active: boolean): number | null {
     };
   }, [active]);
 
-  return speed;
+  return settings;
 }
 
 /**
- * In a send confirmation: how fast these messages go out, that they
- * can't be taken back, and a link to change the speed in a new tab.
- * Falls back to the plain "can't be undone" note at a normal speed or
- * when the speed couldn't be read.
+ * The speed a broadcast goes out at: its own, or the workspace speed for
+ * one saved before broadcasts had their own, capped at WhatsApp's limit.
+ * Null until the settings are read.
+ */
+export function effectiveSendSpeed(
+  ownMps: number | null | undefined,
+  settings: BroadcastSpeedSettings | null
+): number | null {
+  if (!settings) return null;
+  return Math.min(ownMps ?? settings.sendMps, settings.maxMps);
+}
+
+/**
+ * In a send confirmation: how fast these messages go out and that they
+ * can't be taken back. Falls back to the plain "can't be undone" note at a
+ * normal speed or when the speed couldn't be read. The speed itself is
+ * changed where it is shown (the wizard, the broadcast page, Retry).
  */
 export function SendSpeedWarning({
   speed,
@@ -131,25 +147,13 @@ export function SendSpeedWarning({
     <Alert role="note" className={AMBER}>
       <AlertTriangle aria-hidden="true" />
       <AlertTitle>{t('title')}</AlertTitle>
-      <AlertDescription className={cn(AMBER_TEXT, 'space-y-1.5')}>
-        <p>
-          {t('sendBody', {
-            speed,
-            count,
-            duration: duration(count, speed),
-            afterStop: Math.min(count, messagesAfterStop(speed)),
-          })}
-        </p>
-        <a
-          href={SETTINGS_HREF}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-10 items-center gap-1.5 font-medium underline underline-offset-3 hover:no-underline md:min-h-0"
-        >
-          <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
-          {t('changeSpeed')}
-          <span className="sr-only">{t('newTab')}</span>
-        </a>
+      <AlertDescription className={AMBER_TEXT}>
+        {t('sendBody', {
+          speed,
+          count,
+          duration: duration(count, speed),
+          afterStop: Math.min(count, messagesAfterStop(speed)),
+        })}
       </AlertDescription>
     </Alert>
   );

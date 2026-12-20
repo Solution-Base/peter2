@@ -457,6 +457,9 @@ export interface Broadcast {
   send_run_total?: number | null;
   send_run_baseline?: number | null;
   send_run_pending?: number | null;
+  /** This broadcast's speed (messages per second); null uses the workspace speed. */
+  send_mps?: number | null;
+  send_heartbeat_at?: string | null;
   id: string;
   user_id: string;
   name: string;

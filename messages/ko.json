@@ -1041,7 +1041,8 @@
           "starting": "발송 시작 중…"
         },
         "savingCounts": "{total}명 중 {done}명 저장됨 · {remaining}명 남음",
-        "previewUnavailable": "메시지 미리보기를 불러올 수 없습니다. 대화 상자를 닫고 다시 시도하세요."
+        "previewUnavailable": "메시지 미리보기를 불러올 수 없습니다. 대화 상자를 닫고 다시 시도하세요.",
+        "speedLoading": "전송 속도 불러오는 중…"
       },
       "contactList": {
         "title": "수신자",
@@ -1979,7 +1980,8 @@
       "save": "브로드캐스트 발송 속도 저장",
       "saving": "저장 중…",
       "saved": "브로드캐스트 발송 속도를 저장했습니다.",
-      "saveFailed": "브로드캐스트 발송 속도를 저장할 수 없습니다. 다시 시도해 주세요."
+      "saveFailed": "브로드캐스트 발송 속도를 저장할 수 없습니다. 다시 시도해 주세요.",
+      "startingSpeed": "새 브로드캐스트는 모두 이 속도로 시작하며, 브로드캐스트를 보낼 수 있는 사람은 누구나 해당 브로드캐스트의 속도를 바꿀 수 있습니다."
     },
     "deals": {
       "title": "딜 & 통화",
@@ -2101,9 +2103,19 @@
     "title": "빠른 전송 속도: 보내기 전에 브로드캐스트를 꼼꼼히 확인하세요",
     "settingBody": "보낸 메시지는 되돌릴 수 없습니다. 초당 {speed, number}개로 보내면 연락처 1,000명에게 약 {duration} 안에 브로드캐스트가 전송되며, 중지를 누른 뒤에도 약 {afterStop, number}개의 메시지가 더 전송될 수 있습니다.",
     "sendBody": "초당 {speed, number}개로 보내면 이 {count, plural, other {#개 메시지}}가 약 {duration} 안에 전송됩니다. 보낸 메시지는 되돌릴 수 없으며, 중지를 누른 뒤에도 약 {afterStop, number}개가 더 전송될 수 있습니다.",
-    "changeSpeed": "설정에서 속도 변경",
-    "newTab": "(새 탭에서 열림)",
     "seconds": "{count, plural, other {#초}}",
-    "minutes": "{count, plural, other {#분}}"
+    "minutes": "{count, plural, other {#분}}",
+    "fieldLabel": "전송 속도",
+    "perSecond": "초당 메시지 수",
+    "value": "초당 {speed, number}개",
+    "durationFor": "{count, plural, other {#명}}에게 약 {duration} 걸립니다.",
+    "limit": "이 번호는 WhatsApp에서 초당 최대 {max, number}개까지 허용됩니다.",
+    "limitFallback": "WhatsApp 한도를 확인할 수 없어 초당 최대 {max, number}개까지 가능합니다.",
+    "tooHigh": "초당 {max}개 이하로 선택하세요.",
+    "change": "변경",
+    "save": "속도 저장",
+    "cancel": "취소",
+    "saveFailed": "속도를 저장하지 못했습니다. 다시 시도하세요.",
+    "appliesSoon": "진행 중인 전송은 몇 초 안에 새 속도로 바뀝니다."
   }
 }

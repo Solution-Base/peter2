@@ -1041,7 +1041,8 @@
           "starting": "Memulai pengiriman…"
         },
         "savingCounts": "{done} dari {total} tersimpan · {remaining} tersisa",
-        "previewUnavailable": "Pratinjau pesan tidak dapat dimuat. Tutup dialog ini dan coba lagi."
+        "previewUnavailable": "Pratinjau pesan tidak dapat dimuat. Tutup dialog ini dan coba lagi.",
+        "speedLoading": "Memuat kecepatan kirim…"
       },
       "contactList": {
         "title": "Penerima",
@@ -1979,7 +1980,8 @@
       "save": "Simpan kecepatan siaran",
       "saving": "Menyimpan…",
       "saved": "Kecepatan siaran disimpan.",
-      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi."
+      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi.",
+      "startingSpeed": "Setiap siaran baru dimulai dengan kecepatan ini, dan siapa pun yang dapat mengirim siaran dapat mengubahnya untuk siaran tersebut."
     },
     "deals": {
       "title": "Deal & mata uang",
@@ -2101,9 +2103,19 @@
     "title": "Kecepatan tinggi: periksa setiap siaran sebelum dikirim",
     "settingBody": "Pesan yang sudah terkirim tidak dapat ditarik kembali. Dengan {speed, number} pesan per detik, siaran ke 1.000 kontak selesai dalam sekitar {duration}, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
     "sendBody": "Dengan {speed, number} pesan per detik, {count, plural, other {# pesan ini}} terkirim dalam sekitar {duration}. Pesan yang sudah terkirim tidak dapat ditarik kembali, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
-    "changeSpeed": "Ubah kecepatan di Pengaturan",
-    "newTab": "(terbuka di tab baru)",
     "seconds": "{count, plural, other {# detik}}",
-    "minutes": "{count, plural, other {# menit}}"
+    "minutes": "{count, plural, other {# menit}}",
+    "fieldLabel": "Kecepatan kirim",
+    "perSecond": "pesan per detik",
+    "value": "{speed, number} per detik",
+    "durationFor": "Sekitar {duration} untuk {count, plural, other {# orang}}.",
+    "limit": "WhatsApp mengizinkan hingga {max, number} per detik untuk nomor ini.",
+    "limitFallback": "Batas WhatsApp tidak tersedia, jadi hingga {max, number} per detik.",
+    "tooHigh": "Pilih {max} per detik atau kurang.",
+    "change": "Ubah",
+    "save": "Simpan kecepatan",
+    "cancel": "Batal",
+    "saveFailed": "Kecepatan tidak dapat disimpan. Coba lagi.",
+    "appliesSoon": "Pengiriman yang sedang berjalan beralih ke kecepatan baru dalam beberapa detik."
   }
 }

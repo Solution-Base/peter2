@@ -282,7 +282,9 @@ async function loadSendContext(
   db: SupabaseClient,
   accountId: string,
   templateName: string,
-  templateLanguage: string
+  templateLanguage: string,
+  /** The broadcast's own speed; null falls back to the workspace speed. */
+  broadcastSendMps: number | null = null
 ): Promise<{
   phoneNumberId: string;
   accessToken: string;
@@ -329,7 +331,7 @@ async function loadSendContext(
     // to the pacing-conservative 'coexistence' rather than assume the
     // faster profile is safe.
     connectionType: (config.connection_type as WhatsAppConnectionType) ?? 'coexistence',
-    sendMps: account?.broadcast_send_mps ?? null,
+    sendMps: broadcastSendMps ?? account?.broadcast_send_mps ?? null,
   };
 }
 
@@ -593,7 +595,7 @@ export async function planBroadcastRetry(
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .select(
-      'id, created_at, template_name, template_language, template_variables, header_media_url, header_media_id, header_media_uploaded_at, status'
+      'id, created_at, template_name, template_language, template_variables, header_media_url, header_media_id, header_media_uploaded_at, status, send_mps'
     )
     .eq('id', broadcastId)
     .eq('account_id', accountId)
@@ -693,7 +695,7 @@ export async function planBroadcastRetry(
   }
 
   const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
-    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
+    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage, broadcast.send_mps ?? null);
 
   // Without the local template row we cannot tell whether this template
   // has a media header or body placeholders, so every downstream
@@ -876,7 +878,7 @@ export async function planBroadcastSend(
   const { data: broadcast, error: bErr } = await db
     .from('broadcasts')
     .select(
-      'id, created_at, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status, started_at'
+      'id, created_at, template_name, template_language, header_media_url, header_media_id, header_media_uploaded_at, status, started_at, send_mps'
     )
     .eq('id', broadcastId)
     .eq('account_id', accountId)
@@ -948,7 +950,7 @@ export async function planBroadcastSend(
   }
 
   const { phoneNumberId, accessToken, templateRow, connectionType, sendMps } =
-    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage);
+    await loadSendContext(db, accountId, broadcast.template_name, templateLanguage, broadcast.send_mps ?? null);
 
   // `template_params` was resolved and stored by the wizard at insert
   // time, so every row already carries exactly what to send — no
@@ -1110,25 +1112,27 @@ const INTERRUPTED = 'Interrupted — retry to resume';
 const MAX_STALLED_PER_RUN = 10;
 
 /**
- * True once this run no longer owns the broadcast: something moved it
- * off 'sending' (a stop, the stalled-send check), or a newer run started.
+ * Whether this run still owns the broadcast, and its current speed. The
+ * run has ended once something moved the broadcast off 'sending' (a stop,
+ * the stalled-send check) or a newer run started.
  */
-async function runEnded(
+async function readRun(
   db: SupabaseClient,
   broadcastId: string,
   runStartedAt: string | null | undefined
-): Promise<boolean> {
+): Promise<{ ended: boolean; sendMps: number | null }> {
   const { data } = await db
     .from('broadcasts')
-    .select('status, started_at')
+    .select('status, started_at, send_mps')
     .eq('id', broadcastId)
     .maybeSingle();
-  if (typeof data?.status === 'string' && data.status !== 'sending') return true;
-  return (
+  const sendMps = typeof data?.send_mps === 'number' ? data.send_mps : null;
+  if (typeof data?.status === 'string' && data.status !== 'sending') return { ended: true, sendMps };
+  const ended =
     typeof runStartedAt === 'string' &&
     typeof data?.started_at === 'string' &&
-    Date.parse(data.started_at) !== Date.parse(runStartedAt)
-  );
+    Date.parse(data.started_at) !== Date.parse(runStartedAt);
+  return { ended, sendMps };
 }
 
 /**
@@ -1283,6 +1287,9 @@ export async function deliverBroadcast(
   const expired = () => Date.now() - startedAt >= DELIVER_BUDGET_MS;
   let intervalMs = 0;
   let nextSlotAt = 0;
+  let sendMps = plan.sendMps ?? null;
+  let throughputLevel: string | null | undefined;
+  const coexistence = plan.connectionType === 'coexistence';
 
   /** Reserve the next send time at the current speed and wait for it. */
   async function slot() {
@@ -1302,9 +1309,19 @@ export async function deliverBroadcast(
     if (!check && Date.now() - lastCheckAt >= STOP_CHECK_INTERVAL_MS) {
       lastCheckAt = Date.now();
       check = (async () => {
-        if (await runEnded(db, plan.broadcastId, plan.runStartedAt)) {
+        const run = await readRun(db, plan.broadcastId, plan.runStartedAt);
+        if (run.ended) {
           ended = true;
-        } else if (Date.now() - lastHeartbeatAt >= SEND_HEARTBEAT_INTERVAL_MS) {
+          return;
+        }
+        // A speed changed on the broadcast page applies to the next slot.
+        if (run.sendMps !== null && run.sendMps !== sendMps) {
+          sendMps = run.sendMps;
+          const pacing = getSendPacing(throughputLevel, coexistence, sendMps);
+          intervalMs = pacing.intervalMs;
+          log.info('speed changed', { broadcast: plan.broadcastId, messagesPerSecond: pacing.messagesPerSecond });
+        }
+        if (Date.now() - lastHeartbeatAt >= SEND_HEARTBEAT_INTERVAL_MS) {
           lastHeartbeatAt = Date.now();
           await db.from('broadcasts')
             .update({ send_heartbeat_at: new Date(lastHeartbeatAt).toISOString() })
@@ -1448,9 +1465,8 @@ export async function deliverBroadcast(
       phoneNumberId: plan.phoneNumberId,
       accessToken: plan.accessToken,
     }) : null;
-    const pacing = getSendPacing(
-      throughput?.level, plan.connectionType === 'coexistence', plan.sendMps,
-    );
+    throughputLevel = throughput?.level;
+    const pacing = getSendPacing(throughputLevel, coexistence, sendMps);
     intervalMs = pacing.intervalMs;
     log.info('fan-out started', {
       broadcast: plan.broadcastId,

@@ -22,7 +22,12 @@ import {
 } from '@/components/ui/dialog';
 import { BroadcastMessagePreview } from './message-preview';
 import { PhoneCountryWarning } from '@/components/phone-country-warning';
-import { SendSpeedWarning, useCurrentSendSpeed } from './speed-warning';
+import {
+  effectiveSendSpeed,
+  SendSpeedWarning,
+  useBroadcastSpeedSettings,
+} from './speed-warning';
+import { BroadcastSpeedControl } from './send-speed';
 
 export function SendConfirmationDialog({
   open,
@@ -47,6 +52,7 @@ export function SendConfirmationDialog({
 }) {
   const t = useTranslations('Broadcasts.wizard');
   const tActivity = useTranslations('Activity');
+  const tSpeed = useTranslations('BroadcastSpeed');
   const [preview, setPreview] = useState<{
     template: MessageTemplate;
     body: string;
@@ -55,7 +61,11 @@ export function SendConfirmationDialog({
     phone: string | null;
   } | null>(null);
   const [failed, setFailed] = useState(false);
-  const sendSpeed = useCurrentSendSpeed(open);
+  const speedSettings = useBroadcastSpeedSettings(open);
+  // A speed saved here shows at once; the page's copy catches up by realtime.
+  const [savedMps, setSavedMps] = useState<number | null>(null);
+  const ownMps = savedMps ?? broadcast.send_mps ?? null;
+  const sendSpeed = effectiveSendSpeed(ownMps, speedSettings);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -160,6 +170,20 @@ export function SendConfirmationDialog({
                 {t('scheduleSend.recipientCount', { count: preview.count })}
                 {preview.phone ? ` · ${preview.phone}` : ''}
               </p>
+              <div className="text-sm">
+                <p className="text-muted-foreground mb-1 text-xs">
+                  {tSpeed('fieldLabel')}
+                </p>
+                <BroadcastSpeedControl
+                  broadcastId={broadcast.id}
+                  ownMps={ownMps}
+                  settings={speedSettings}
+                  canEdit
+                  editable={!busy}
+                  pendingCount={preview.count}
+                  onSaved={setSavedMps}
+                />
+              </div>
               <BroadcastMessagePreview
                 template={preview.template}
                 bodyText={preview.body}
