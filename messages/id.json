@@ -1077,6 +1077,26 @@
       "startingSoon": "Waktu terjadwal tercapai — menunggu dimulai",
       "sendingDuration": "Durasi pengiriman berjalan",
       "sentDuration": "Durasi pengiriman"
+    },
+    "retry": {
+      "title": "Coba lagi {count, plural, other {# penerima yang gagal}}?",
+      "titleOne": "Coba lagi {name}?",
+      "titleOneUnknown": "Coba lagi penerima ini?",
+      "description": "Mereka akan menerima pesan yang sama lagi. Penerima yang sudah menerimanya tidak dikirimi lagi.",
+      "whyFailed": "Alasan gagal",
+      "otherReasons": "Alasan lain",
+      "tries": "Sudah dicoba: 1 kali {once, number} · 2 kali {twice, number} · 3 kali atau lebih {more, number}",
+      "changed": "{count, plural, other {# nomor}} berubah sejak percobaan terakhir. Pesan dikirim ke nomor yang baru.",
+      "noContact": "{count, plural, other {# kontak}} sudah dihapus dan tidak dapat dicoba lagi.",
+      "number": "Nomor",
+      "changedOne": "Terakhir dicoba ke {phone}. Pesan dikirim ke nomor yang baru.",
+      "lastError": "Alasan gagal",
+      "unknownError": "Galat tidak diketahui",
+      "triedSoFar": "Dicoba",
+      "times": "{count, plural, other {# kali}}",
+      "message": "Pesan · {template}",
+      "confirm": "Coba lagi {count, plural, other {# penerima}}",
+      "confirmOne": "Coba lagi penerima ini"
     }
   },
   "Automations": {

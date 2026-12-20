@@ -55,7 +55,7 @@ import { TagChips } from '@/components/broadcasts/tag-chips';
 import { BroadcastRecipientList } from '@/components/broadcasts/recipient-list';
 import { UnsentBanner } from '@/components/broadcasts/unsent-banner';
 import { fetchBroadcastRecipients } from '@/lib/broadcasts/recipients';
-import { SendConfirmationDialog } from '@/components/broadcasts/send-confirmation-dialog';
+import { RetryConfirmationDialog } from '@/components/broadcasts/retry-confirmation-dialog';
 import {
   Tooltip,
   TooltipContent,
@@ -1134,17 +1134,14 @@ export default function BroadcastDetailPage() {
         <span className="pt-0.5">{tSpeed('fieldLabel')}:</span>
         {speedControl}
       </div>
-      <SendConfirmationDialog
+      <RetryConfirmationDialog
         open={retryConfirmation !== null}
         onOpenChange={(open) => {
           if (!open) setRetryConfirmation(null);
         }}
         broadcast={broadcast}
         recipientId={retryConfirmation?.recipientId}
-        retry
         busy={retrying !== null}
-        title={t('retryHover')}
-        confirmLabel={t('retryRow')}
         onConfirm={() => {
           const target = retryConfirmation?.recipientId;
           setRetryConfirmation(null);

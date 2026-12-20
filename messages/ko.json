@@ -1077,6 +1077,26 @@
       "startingSoon": "예약 시간이 되어 시작을 기다리고 있습니다",
       "sendingDuration": "발송 진행 시간",
       "sentDuration": "발송 소요 시간"
+    },
+    "retry": {
+      "title": "실패한 {count, plural, other {#명}}에게 다시 보낼까요?",
+      "titleOne": "{name}에게 다시 보낼까요?",
+      "titleOneUnknown": "이 수신자에게 다시 보낼까요?",
+      "description": "같은 메시지를 다시 보냅니다. 이미 받은 수신자에게는 보내지 않습니다.",
+      "whyFailed": "실패 이유",
+      "otherReasons": "기타 이유",
+      "tries": "이전 시도: 1회 {once, number} · 2회 {twice, number} · 3회 이상 {more, number}",
+      "changed": "마지막 시도 이후 번호가 바뀐 수신자 {count, plural, other {#명}}. 새 번호로 보냅니다.",
+      "noContact": "삭제된 연락처 {count, plural, other {#개}}는 다시 보낼 수 없습니다.",
+      "number": "번호",
+      "changedOne": "마지막으로 {phone}(으)로 시도했습니다. 새 번호로 보냅니다.",
+      "lastError": "실패 이유",
+      "unknownError": "알 수 없는 오류",
+      "triedSoFar": "시도",
+      "times": "{count, plural, other {#회}}",
+      "message": "메시지 · {template}",
+      "confirm": "{count, plural, other {#명}}에게 다시 보내기",
+      "confirmOne": "이 수신자에게 다시 보내기"
     }
   },
   "Automations": {

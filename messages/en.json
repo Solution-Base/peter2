@@ -1077,6 +1077,26 @@
       "startingSoon": "Scheduled time reached — waiting to start",
       "sendingDuration": "Sending duration",
       "sentDuration": "Sent duration"
+    },
+    "retry": {
+      "title": "Retry {count, plural, one {# failed recipient} other {# failed recipients}}?",
+      "titleOne": "Retry {name}?",
+      "titleOneUnknown": "Retry this recipient?",
+      "description": "They get the same message again. Recipients that already got it are left alone.",
+      "whyFailed": "Why they failed",
+      "otherReasons": "Other reasons",
+      "tries": "Tried before: once {once, number} · twice {twice, number} · 3 or more times {more, number}",
+      "changed": "{count, plural, one {# number has} other {# numbers have}} changed since the last try. The message goes to the new number.",
+      "noContact": "{count, plural, one {# contact was} other {# contacts were}} deleted and can't be retried.",
+      "number": "Number",
+      "changedOne": "Last tried at {phone}. The message goes to the new number.",
+      "lastError": "Why it failed",
+      "unknownError": "Unknown error",
+      "triedSoFar": "Tried",
+      "times": "{count, plural, one {once} other {# times}}",
+      "message": "Message · {template}",
+      "confirm": "Retry {count, plural, one {# recipient} other {# recipients}}",
+      "confirmOne": "Retry this recipient"
     }
   },
   "Automations": {
