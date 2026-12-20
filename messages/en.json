@@ -1979,7 +1979,7 @@
     },
     "security": {
       "title": "Login & security",
-      "description": "Change your password and sign out of your devices. These keep your account safe."
+      "description": "Change your password, see where you're signed in, and sign out of your devices. These keep your account safe."
     },
     "apiKeys": {
       "title": "API keys",
@@ -2114,6 +2114,28 @@
       "reindex": "Reindex",
       "reindexTooltip": "Re-embed all documents (e.g. after adding an embeddings key)",
       "loading": "Loading…"
+    },
+    "loginHistory": {
+      "title": "Login history",
+      "description": "Every device that signed in to your account, newest first. Sessions that are still signed in are marked.",
+      "descriptionAdmin": "Every device that signed in, newest first. As an owner or admin you can also see each member's history.",
+      "person": "Whose history",
+      "you": "You",
+      "unnamed": "Unnamed member",
+      "refresh": "Refresh",
+      "loading": "Loading login history…",
+      "loadFailed": "Couldn't load the login history. Try Refresh.",
+      "empty": "No sign-ins recorded yet. Sign-ins are recorded from now on.",
+      "browserOn": "{browser} on {os}",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "signedIn": "Signed in",
+      "signedOut": "Signed out",
+      "ended": "Ended",
+      "signedInAt": "Signed in {time}",
+      "lastActive": "last active {time}",
+      "signedOutAt": "Signed out {time}",
+      "ip": "IP address {ip}"
     }
   },
   "LanguageToggle": {

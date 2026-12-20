@@ -2,12 +2,14 @@
 
 import { PasswordForm } from './password-form';
 import { SessionsCard } from './sessions-card';
+import { LoginHistoryCard } from './login-history-card';
 import { SettingsPanelHead } from './settings-panel-head';
 import { useTranslations } from 'next-intl';
 
 /**
  * "Login & security" section — groups the former Profile-tab password
- * and active-sessions cards into their own dedicated home.
+ * and active-sessions cards into their own dedicated home, with the
+ * login history between them.
  */
 export function SecurityPanel() {
   const t = useTranslations('Settings.security');
@@ -19,6 +21,7 @@ export function SecurityPanel() {
       />
       <div className="space-y-4">
         <PasswordForm />
+        <LoginHistoryCard />
         <SessionsCard />
       </div>
     </section>

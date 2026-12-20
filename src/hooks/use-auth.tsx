@@ -23,6 +23,7 @@ import {
   isAccountRole,
   type AccountRole,
 } from "@/lib/auth/roles";
+import { endLoginSession } from "@/lib/auth/login-sessions";
 
 interface Profile {
   id: string;
@@ -354,6 +355,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const supabase = createClient();
+    // Close this session in the login history while it can still
+    // reach the server.
+    await endLoginSession(supabase);
     await supabase.auth.signOut();
     // Cached chats and media belong to this session only.
     clearMessageCache();

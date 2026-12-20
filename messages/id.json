@@ -1979,7 +1979,7 @@
     },
     "security": {
       "title": "Login & keamanan",
-      "description": "Ganti kata sandi Anda dan keluar dari perangkat Anda. Ini menjaga keamanan akun Anda."
+      "description": "Ubah kata sandi, lihat di mana Anda masuk, dan keluar dari perangkat Anda. Ini menjaga akun Anda tetap aman."
     },
     "apiKeys": {
       "title": "Kunci API",
@@ -2114,6 +2114,28 @@
       "reindex": "Indeks ulang",
       "reindexTooltip": "Meng-embed ulang semua dokumen (mis. setelah menambahkan kunci embeddings)",
       "loading": "Memuat…"
+    },
+    "loginHistory": {
+      "title": "Riwayat login",
+      "description": "Setiap perangkat yang masuk ke akun Anda, dari yang terbaru. Sesi yang masih masuk ditandai.",
+      "descriptionAdmin": "Setiap perangkat yang masuk, dari yang terbaru. Sebagai pemilik atau admin, Anda juga dapat melihat riwayat setiap anggota.",
+      "person": "Riwayat siapa",
+      "you": "Anda",
+      "unnamed": "Anggota tanpa nama",
+      "refresh": "Muat ulang",
+      "loading": "Memuat riwayat login…",
+      "loadFailed": "Riwayat login tidak dapat dimuat. Coba Muat ulang.",
+      "empty": "Belum ada login yang tercatat. Login dicatat mulai sekarang.",
+      "browserOn": "{browser} di {os}",
+      "unknownDevice": "Perangkat tidak dikenal",
+      "thisDevice": "Perangkat ini",
+      "signedIn": "Masih masuk",
+      "signedOut": "Sudah keluar",
+      "ended": "Berakhir",
+      "signedInAt": "Masuk {time}",
+      "lastActive": "terakhir aktif {time}",
+      "signedOutAt": "Keluar {time}",
+      "ip": "Alamat IP {ip}"
     }
   },
   "LanguageToggle": {
