@@ -950,7 +950,8 @@
         "noMatch": "Tidak ada kontak yang cocok dengan audiens ini. Ubah pilihan untuk melanjutkan.",
         "estimateFailed": "Gagal menghitung audiens. Coba ubah pilihan.",
         "untagged": "Tanpa tag",
-        "excludedCount": "{count} penerima dikecualikan"
+        "excludedCount": "{count} penerima dikecualikan",
+        "listedAt": "Kontak per {time, date, medium} {time, time, short}. Kontak yang ditambahkan setelahnya tidak ikut."
       },
       "personalize": {
         "buttonVariable": "Tombol {number}: {name}",

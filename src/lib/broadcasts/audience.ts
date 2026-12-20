@@ -34,6 +34,13 @@ export interface AudienceConfig {
   csvContacts?: CsvAudienceContact[];
   /** Contacts carrying any of these tags are subtracted from the result. */
   excludeTagIds?: string[];
+  /**
+   * "All contacts" as they were when it was picked, so contacts added
+   * afterwards (a new chat, an import) don't join the broadcast.
+   */
+  allContactIds?: string[];
+  /** When `allContactIds` was taken (ISO). */
+  listedAt?: string;
 }
 
 /** One row of the recipient list shown in the wizard. */
@@ -143,6 +150,26 @@ async function allContactIds(supabase: Supabase): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
+/**
+ * Every contact right now, in name order (the order the list shows them),
+ * for freezing "All contacts" when it is picked.
+ */
+export async function listAllContacts(
+  supabase: Supabase
+): Promise<{ ids: string[]; listedAt: string }> {
+  const listedAt = new Date().toISOString();
+  const { rows, error } = await fetchAllRows<{ id: string }>((from, to) =>
+    supabase
+      .from('contacts')
+      .select('id')
+      .order('name', { nullsFirst: false })
+      .order('id')
+      .range(from, to)
+  );
+  if (error) throw new Error(error.message);
+  return { ids: rows.map((r) => r.id), listedAt };
+}
+
 export async function resolveAudience(
   supabase: Supabase,
   audience: AudienceConfig,
@@ -151,7 +178,9 @@ export async function resolveAudience(
   const excludeTagIds = audience.excludeTagIds ?? [];
   let ids: string[];
 
-  if (audience.type === 'all') {
+  if (audience.type === 'all' && audience.allContactIds) {
+    ids = audience.allContactIds;
+  } else if (audience.type === 'all') {
     if (excludeTagIds.length === 0) {
       const { count, error } = await supabase
         .from('contacts')

@@ -209,6 +209,11 @@ export function Step4ScheduleSend({
   const audienceBlock = (
     <div className="space-y-1.5">
       <p className="text-foreground">{audienceLabel}</p>
+      {audience.type === 'all' && audience.listedAt && (
+        <p className="text-muted-foreground text-xs">
+          {t('selectAudience.listedAt', { time: new Date(audience.listedAt) })}
+        </p>
+      )}
       {includeTags.length > 0 && <TagChips tags={includeTags} tone="include" />}
       {audience.tagIds?.includes(UNTAGGED) && (
         <p>{t('selectAudience.untagged')}</p>

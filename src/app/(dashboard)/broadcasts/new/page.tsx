@@ -65,6 +65,8 @@ export default function NewBroadcastPage() {
     };
     csvContacts?: CsvAudienceContact[];
     excludeTagIds?: string[];
+    allContactIds?: string[];
+    listedAt?: string;
   }>({ type: 'tags' });
   const [variables, setVariables] = useState<
     Record<string, { type: 'static' | 'field' | 'custom_field'; value: string }>
@@ -126,6 +128,7 @@ export default function NewBroadcastPage() {
           customField: audience.customField,
           csvContacts: audience.csvContacts,
           excludeTagIds: audience.excludeTagIds,
+          allContactIds: audience.allContactIds,
         },
         variables,
         headerMediaUrl: headerMedia.url,

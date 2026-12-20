@@ -950,7 +950,8 @@
         "noMatch": "이 대상과 일치하는 연락처가 없습니다. 계속하려면 선택을 변경하세요.",
         "estimateFailed": "대상을 계산하지 못했습니다. 선택을 변경해 보세요.",
         "untagged": "태그 없음",
-        "excludedCount": "수신자 {count}명 제외"
+        "excludedCount": "수신자 {count}명 제외",
+        "listedAt": "{time, date, medium} {time, time, short} 기준 연락처입니다. 이후에 추가된 연락처는 포함되지 않습니다."
       },
       "personalize": {
         "buttonVariable": "버튼 {number}: {name}",

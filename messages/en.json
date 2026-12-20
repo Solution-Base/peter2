@@ -950,7 +950,8 @@
         "noMatch": "No contacts match this audience. Change the selection to continue.",
         "estimateFailed": "Couldn't calculate the audience. Try changing the selection.",
         "untagged": "Untagged",
-        "excludedCount": "{count} recipients excluded"
+        "excludedCount": "{count} recipients excluded",
+        "listedAt": "Contacts as of {time, date, medium} {time, time, short}. Contacts added later aren't included."
       },
       "personalize": {
         "buttonVariable": "Button {number}: {name}",
