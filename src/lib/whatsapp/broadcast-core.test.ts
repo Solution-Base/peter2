@@ -1745,11 +1745,48 @@ describe('deliverBroadcast', () => {
     }
   });
 
+  it.each([2, 10])(
+    'keeps %s per second when every WhatsApp send takes 3 seconds',
+    async (sendMps) => {
+      vi.useFakeTimers({ now: 10_000 });
+      try {
+        const at: number[] = [];
+        sendTemplateMessage.mockImplementation(async () => {
+          at.push(Date.now());
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          return { messageId: 'wamid.x' };
+        });
+        const many = Array.from({ length: 40 }, (_, i) => ({
+          recipientRowId: `rec-${i}`,
+          attemptCount: 1,
+          phone: '14155550123',
+          params: [] as string[],
+        }));
+        const { db, writes } = makeDb({});
+        const result = deliverBroadcast(db, plan({ planned: many, sendMps }));
+        await vi.runAllTimersAsync();
+        await result;
+
+        // 40 sends at the set speed: the last one starts 39 gaps after
+        // the first, however slow each send is.
+        expect(at).toHaveLength(40);
+        expect(at[39] - at[0]).toBe((39 * 1000) / sendMps);
+        expect(
+          writes.filter(
+            (w) => w.table === 'broadcast_recipients' && w.values.status === 'sent'
+          )
+        ).toHaveLength(40);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it.each([
     ['STANDARD', false, null, 500],
     ['STANDARD', false, 4, 250],
     ['HIGH', true, 400, 50],
-    ['HIGH', false, 400, 3],
+    ['HIGH', false, 400, 2.5],
   ] as const)('paces %s sends (coexistence %s, workspace speed %s)', async (level, coexistence, sendMps, interval) => {
     vi.useFakeTimers({ now: 10_000 });
     try {
@@ -1765,7 +1802,9 @@ describe('deliverBroadcast', () => {
       }));
       await vi.runAllTimersAsync();
       await result;
-      expect(at).toEqual([10_000, 10_000 + interval, 10_000 + interval * 2, 10_000 + interval * 3]);
+      // Slots keep their fractional spacing, so 400 per second averages
+      // 2.5 ms rather than rounding every gap up to 3 ms.
+      expect(at).toEqual([0, 1, 2, 3].map((i) => Math.ceil(10_000 + interval * i)));
     } finally {
       vi.useRealTimers();
     }

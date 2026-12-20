@@ -1259,8 +1259,11 @@ export async function closeStalledBroadcasts(
  * Best-effort per recipient — one failure never aborts the rest.
  * Designed to run inside `after()`.
  *
- * Sends overlap while their starts are spaced at the workspace speed,
- * capped by the live Meta tier and coexistence limit.
+ * Each send gets a start time spaced at the speed, capped by the live
+ * Meta tier and coexistence limit, and a new send starts on time however
+ * long the earlier ones take (up to MAX_IN_FLIGHT at once). Sizing the
+ * concurrency from a guess instead made the real speed fall below the
+ * setting whenever a send took longer than the guess.
  *
  * The per-status count columns on `broadcasts` are owned by the DB
  * aggregate trigger (migrations 003/005): each recipient-row update
@@ -1274,18 +1277,49 @@ export async function deliverBroadcast(
   plan: BroadcastPlan
 ): Promise<void> {
   let sentCount = 0;
-  let superseded = false;
-  let stopped = false;
+  /** This run no longer owns the broadcast (stopped, or a newer run). */
+  let ended = false;
   const startedAt = Date.now();
-  let lastStopCheck = startedAt;
-  let lastHeartbeat = startedAt;
-  let nextRecipient = 0;
-  let nextSendAt = 0;
-  let turn = Promise.resolve();
+  const expired = () => Date.now() - startedAt >= DELIVER_BUDGET_MS;
+  let intervalMs = 0;
+  let nextSlotAt = 0;
 
-  async function deliverRecipient(recipient: PlannedRecipient, intervalMs: number) {
-    const expired = () => Date.now() - startedAt >= DELIVER_BUDGET_MS;
+  /** Reserve the next send time at the current speed and wait for it. */
+  async function slot() {
+    const at = Math.max(Date.now(), nextSlotAt);
+    nextSlotAt = at + intervalMs;
+    const wait = Math.ceil(at - Date.now());
+    if (wait > 0) await sleep(wait);
+  }
 
+  // The stop check runs beside the sends, not in front of them, so a
+  // database round trip never holds the queue. A send about to go out
+  // waits only for a check that is already on its way.
+  let lastCheckAt = startedAt;
+  let lastHeartbeatAt = startedAt;
+  let check: Promise<void> | null = null;
+  function checkRun(): Promise<void> {
+    if (!check && Date.now() - lastCheckAt >= STOP_CHECK_INTERVAL_MS) {
+      lastCheckAt = Date.now();
+      check = (async () => {
+        if (await runEnded(db, plan.broadcastId, plan.runStartedAt)) {
+          ended = true;
+        } else if (Date.now() - lastHeartbeatAt >= SEND_HEARTBEAT_INTERVAL_MS) {
+          lastHeartbeatAt = Date.now();
+          await db.from('broadcasts')
+            .update({ send_heartbeat_at: new Date(lastHeartbeatAt).toISOString() })
+            .eq('id', plan.broadcastId).eq('status', 'sending');
+        }
+      })().catch((error) => {
+        console.error('[broadcast-core] run check failed:', error);
+      }).finally(() => {
+        check = null;
+      });
+    }
+    return check ?? Promise.resolve();
+  }
+
+  async function deliverRecipient(recipient: PlannedRecipient) {
     async function failUnclaimed(message: string) {
       await db.from('broadcast_recipients').update({
         status: 'failed',
@@ -1316,7 +1350,7 @@ export async function deliverBroadcast(
     }
     if (!owned?.length) {
       // Only this row moved on (a late status report, a stop): skip it.
-      // Whether the whole run still owns the broadcast is the stop
+      // Whether the whole run still owns the broadcast is the run
       // check's call, not one row's.
       log.info('recipient skipped, no longer waiting', { broadcast: plan.broadcastId, recipient: recipient.recipientRowId });
       return;
@@ -1330,7 +1364,7 @@ export async function deliverBroadcast(
     // number.
     let attemptedPhone = recipient.phone;
 
-    for (const variant of variants) {
+    for (const [index, variant] of variants.entries()) {
       attemptedPhone = variant;
 
       try {
@@ -1351,46 +1385,30 @@ export async function deliverBroadcast(
           if (countError) throw new Error('Could not initialize click tracking.');
           messageParams = { ...messageParams, buttonParams: { ...messageParams?.buttonParams, [index]: link.token } };
         }
-        let request: ReturnType<typeof sendTemplateMessage> | undefined;
-        const slot = turn.then(async () => {
-          const wait = Math.ceil(nextSendAt - Date.now());
-          if (wait > 0) await sleep(wait);
-          if (expired()) {
-            lastError = SEND_WINDOW_ELAPSED;
-            return;
-          }
-          if (Date.now() - lastStopCheck >= STOP_CHECK_INTERVAL_MS) {
-            lastStopCheck = Date.now();
-            if (await runEnded(db, plan.broadcastId, plan.runStartedAt)) stopped = superseded = true;
-            else if (Date.now() - lastHeartbeat >= SEND_HEARTBEAT_INTERVAL_MS) {
-              lastHeartbeat = Date.now();
-              await db.from('broadcasts')
-                .update({ send_heartbeat_at: new Date(lastHeartbeat).toISOString() })
-                .eq('id', plan.broadcastId).eq('status', 'sending');
-            }
-          }
-          if (stopped) {
-            lastError = STOPPED;
-            return;
-          }
+        // The first number already has its slot; another number for the
+        // same person is one more message, so it waits for its own.
+        if (index > 0) await slot();
+        if (expired()) {
+          lastError = SEND_WINDOW_ELAPSED;
+          break;
+        }
+        await checkRun();
+        if (ended) {
+          lastError = STOPPED;
+          break;
+        }
 
-          nextSendAt = Date.now() + intervalMs;
-          request = sendTemplateMessage({
-            phoneNumberId: plan.phoneNumberId,
-            accessToken: plan.accessToken,
-            to: variant,
-            templateName: plan.templateName,
-            language: plan.templateLanguage,
-            template: plan.templateRow ?? undefined,
-            messageParams,
-            params: recipient.params,
-            signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
-          });
-        });
-        turn = slot.catch(() => {});
-        await slot;
-        if (!request) break;
-        sentMessageId = (await request).messageId;
+        sentMessageId = (await sendTemplateMessage({
+          phoneNumberId: plan.phoneNumberId,
+          accessToken: plan.accessToken,
+          to: variant,
+          templateName: plan.templateName,
+          language: plan.templateLanguage,
+          template: plan.templateRow ?? undefined,
+          messageParams,
+          params: recipient.params,
+          signal: AbortSignal.timeout(META_SEND_TIMEOUT_MS),
+        })).messageId;
         lastError = null;
         break;
       } catch (error) {
@@ -1430,25 +1448,35 @@ export async function deliverBroadcast(
       phoneNumberId: plan.phoneNumberId,
       accessToken: plan.accessToken,
     }) : null;
-    const { messagesPerSecond, intervalMs } = getSendPacing(
+    const pacing = getSendPacing(
       throughput?.level, plan.connectionType === 'coexistence', plan.sendMps,
     );
-    const workers = Math.min(plan.planned.length, MAX_IN_FLIGHT, messagesPerSecond * 2);
+    intervalMs = pacing.intervalMs;
     log.info('fan-out started', {
       broadcast: plan.broadcastId,
       recipients: plan.planned.length,
       throughputLevel: throughput?.level,
-      messagesPerSecond,
-      workers,
+      messagesPerSecond: pacing.messagesPerSecond,
     });
 
-    const results = await Promise.allSettled(Array.from({ length: workers }, async () => {
-      while (!superseded && nextRecipient < plan.planned.length) {
-        await deliverRecipient(plan.planned[nextRecipient++], intervalMs);
-      }
-    }));
-    const failure = results.find((result) => result.status === 'rejected');
-    if (failure) throw failure.reason;
+    const inFlight = new Set<Promise<void>>();
+    let failure: unknown = null;
+    for (const recipient of plan.planned) {
+      if (ended || failure) break;
+      while (inFlight.size >= MAX_IN_FLIGHT) await Promise.race(inFlight);
+      await slot();
+      if (ended) break;
+      const send: Promise<void> = deliverRecipient(recipient)
+        .catch((error) => {
+          failure ??= error;
+        })
+        .finally(() => {
+          inFlight.delete(send);
+        });
+      inFlight.add(send);
+    }
+    await Promise.all(inFlight);
+    if (failure) throw failure;
   } finally {
     // Terminal status only — counts are trigger-owned (see the note
     // above). If nothing sent, the broadcast failed outright; a partial
@@ -1459,15 +1487,15 @@ export async function deliverBroadcast(
     // sentCount === 0 here, and marking it 'failed' would erase the 90
     // successes from the UI. Use the trigger-maintained total instead.
     //
-    // A superseded fan-out sets no status: a stop already did, or a newer
-    // send is running and owns it.
+    // A run that no longer owns the broadcast sets no status: a stop
+    // already did, or a newer run is sending and owns it.
     //
     // Guarded on its own so a failure here can't mask whatever error
     // brought us into the `finally` — that error still propagates to the
     // caller's logs.
     try {
-      if (superseded) {
-        log.info('fan-out superseded', { broadcast: plan.broadcastId, sent: sentCount });
+      if (ended) {
+        log.info('fan-out ended early', { broadcast: plan.broadcastId, sent: sentCount });
       } else {
         await finalizeBroadcastStatus(db, plan.broadcastId, sentCount, plan.isRetry, plan.runStartedAt);
         log.info('fan-out finished', {

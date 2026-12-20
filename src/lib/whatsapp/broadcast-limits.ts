@@ -89,9 +89,8 @@ export function isHighBroadcastSpeed(mps: number): boolean {
 /**
  * Roughly how many messages can still go out after Stop at this speed:
  * the send loop looks for Stop every STOP_CHECK_INTERVAL_MS and keeps
- * starting sends until then, and the sends already on their way (up to
- * two seconds' worth, see the worker count in deliverBroadcast) still
- * reach Meta.
+ * starting sends until then, and the sends already on their way still
+ * reach Meta (about two seconds' worth, for a typical send time).
  */
 export function messagesAfterStop(mps: number): number {
   const untilChecked = Math.round((mps * STOP_CHECK_INTERVAL_MS) / MILLISECONDS_PER_SECOND);
