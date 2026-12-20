@@ -320,6 +320,14 @@
       "resumed": "AI dilanjutkan.",
       "updateError": "Tidak dapat memperbarui asisten AI.",
       "networkError": "Tidak dapat menghubungi server."
+    },
+    "sharedContact": {
+      "save": "Simpan kontak",
+      "copyNumber": "Salin nomor",
+      "copyNumberOf": "Salin {number}",
+      "copied": "Nomor disalin",
+      "copyFailed": "Nomor tidak dapat disalin",
+      "notOnWhatsApp": "Tidak ada di WhatsApp"
     }
   },
   "Contacts": {

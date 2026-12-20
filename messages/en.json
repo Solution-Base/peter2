@@ -320,6 +320,14 @@
       "resumed": "AI resumed.",
       "updateError": "Couldn’t update the AI assistant.",
       "networkError": "Couldn’t reach the server."
+    },
+    "sharedContact": {
+      "save": "Save contact",
+      "copyNumber": "Copy number",
+      "copyNumberOf": "Copy {number}",
+      "copied": "Number copied",
+      "copyFailed": "Couldn't copy the number",
+      "notOnWhatsApp": "Not on WhatsApp"
     }
   },
   "Contacts": {

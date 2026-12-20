@@ -320,6 +320,14 @@
       "resumed": "AI가 재개되었습니다.",
       "updateError": "AI 어시스턴트를 업데이트하지 못했습니다.",
       "networkError": "서버에 연결할 수 없습니다."
+    },
+    "sharedContact": {
+      "save": "연락처 저장",
+      "copyNumber": "번호 복사",
+      "copyNumberOf": "{number} 복사",
+      "copied": "번호를 복사했습니다",
+      "copyFailed": "번호를 복사하지 못했습니다",
+      "notOnWhatsApp": "WhatsApp 미사용"
     }
   },
   "Contacts": {

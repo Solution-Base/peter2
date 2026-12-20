@@ -202,6 +202,51 @@ describe('smb_message_echoes webhook', () => {
     })
   })
 
+  it('stores a shared contact card with its details instead of "unsupported"', async () => {
+    await postEchoes([
+      {
+        ...TEXT_ECHO,
+        type: 'contacts',
+        text: undefined,
+        contacts: [
+          {
+            name: { formatted_name: 'Jane Doe' },
+            phones: [{ phone: '+1 (940) 555-1234', wa_id: '19405551234', type: 'CELL' }],
+          },
+        ],
+      },
+    ])
+
+    expect(messageInserts[0]).toMatchObject({
+      content_type: 'contacts',
+      content_text: '👤 Jane Doe',
+      shared_contacts: [
+        {
+          name: 'Jane Doe',
+          phones: [{ phone: '+1 (940) 555-1234', wa_id: '19405551234', type: 'CELL' }],
+          emails: [],
+        },
+      ],
+    })
+  })
+
+  it('stores a template button tap as the text of the button', async () => {
+    await postEchoes([
+      {
+        ...TEXT_ECHO,
+        type: 'button',
+        text: undefined,
+        button: { payload: 'STOP_PROMO', text: 'Stop promotions' },
+      },
+    ])
+
+    expect(messageInserts[0]).toMatchObject({
+      content_type: 'text',
+      content_text: 'Stop promotions',
+      shared_contacts: null,
+    })
+  })
+
   it('does not bump unread_count — the business sent this, nobody has to read it', async () => {
     await postEchoes([TEXT_ECHO])
 

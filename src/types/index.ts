@@ -1,5 +1,6 @@
 import type { AccountRole } from '@/lib/auth/roles';
 import type { InteractiveMessagePayload } from '@/lib/whatsapp/interactive';
+import type { SharedContact } from '@/lib/whatsapp/shared-contacts';
 
 export type {
   InteractiveMessagePayload,
@@ -234,7 +235,9 @@ export type ContentType =
   | 'location'
   | 'template'
   /** Customer tapped a reply button or list row on a message we sent. */
-  | 'interactive';
+  | 'interactive'
+  /** Contact cards shared in WhatsApp (migration 089). */
+  | 'contacts';
 export type MessageStatus =
   'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
@@ -277,6 +280,8 @@ export interface Message {
    * badge in the inbox. Migration 033.
    */
   ai_generated?: boolean;
+  /** The cards of a shared-contact message (migration 089). */
+  shared_contacts?: SharedContact[] | null;
 }
 
 export type ReactionActor = 'customer' | 'agent';
