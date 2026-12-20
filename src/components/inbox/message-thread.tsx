@@ -68,7 +68,9 @@ import {
 import { deleteAccountMedia } from '@/lib/storage/upload-media';
 import {
   getCachedMessages,
+  getCachedReactions,
   setCachedMessages,
+  setCachedReactions,
 } from '@/lib/inbox/message-cache';
 import { TemplatePicker } from './template-picker';
 import { AiThreadBanner } from './ai-thread-banner';
@@ -249,7 +251,12 @@ export function MessageThread({
   const scrolledConversation = useRef<string | undefined>(undefined);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [reactions, setReactions] = useState<MessageReaction[]>([]);
+  // Reactions, kept with the chat they belong to. A chat that was open
+  // before shows its cached reactions at once, with its messages.
+  const [reactionState, setReactionState] = useState<{
+    conversationId?: string;
+    rows: MessageReaction[];
+  }>({ rows: [] });
   // Purely visual spin state for the manual-refresh button. The actual
   // refetch is fire-and-forget through `onRefresh` (which bumps the
   // parent's resyncToken); the 700ms spin is just feedback so the click
@@ -324,6 +331,41 @@ export function MessageThread({
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
+  const reactions = useMemo(() => {
+    if (!conversationId) return [];
+    if (reactionState.conversationId === conversationId) {
+      return reactionState.rows;
+    }
+    return getCachedReactions(conversationId) ?? [];
+  }, [conversationId, reactionState]);
+
+  const setReactions = useCallback(
+    (
+      next: MessageReaction[] | ((prev: MessageReaction[]) => MessageReaction[])
+    ) => {
+      if (!conversationId) return;
+      setReactionState((state) => {
+        const prev =
+          state.conversationId === conversationId
+            ? state.rows
+            : (getCachedReactions(conversationId) ?? []);
+        return {
+          conversationId,
+          rows: typeof next === 'function' ? next(prev) : next,
+        };
+      });
+    },
+    [conversationId]
+  );
+
+  // Keep the cache current with every change, so reopening the chat
+  // shows the latest reactions straight away.
+  useEffect(() => {
+    if (reactionState.conversationId) {
+      setCachedReactions(reactionState.conversationId, reactionState.rows);
+    }
+  }, [reactionState]);
+
   // Fetch messages whenever the selected conversation changes. Kept
   // separate from the unread-reset effect so that incoming messages
   // arriving while the thread is open don't trigger a full refetch —
@@ -338,17 +380,31 @@ export function MessageThread({
       // Already have this thread cached → show it now and refresh quietly.
       setLoading(!getCachedMessages(conversationId));
 
-      const { rows: data, error } = await fetchAllRows<Message>((from, to) =>
+      // Reactions load alongside the messages and show with them, so
+      // they don't appear a moment after the chat opens.
+      const [{ rows: data, error }, reactionResult] = await Promise.all([
+        fetchAllRows<Message>((from, to) =>
+          supabase
+            .from('messages')
+            .select('*')
+            .eq('conversation_id', conversationId)
+            .order('created_at', { ascending: true })
+            .order('id')
+            .range(from, to)
+        ),
         supabase
-          .from('messages')
+          .from('message_reactions')
           .select('*')
-          .eq('conversation_id', conversationId)
-          .order('created_at', { ascending: true })
-          .order('id')
-          .range(from, to)
-      );
+          .eq('conversation_id', conversationId),
+      ]);
 
       if (cancelled) return;
+
+      if (reactionResult.error) {
+        console.error('Failed to fetch reactions:', reactionResult.error);
+      } else {
+        setReactions((reactionResult.data as MessageReaction[]) ?? []);
+      }
 
       if (error) {
         console.error('Failed to fetch messages:', error);
@@ -367,37 +423,7 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
-
-  // Reactions fetch — pulls the current state from the DB. Kept separate
-  // from the channel subscription below so a `resyncToken` bump just
-  // refetches the rows without also tearing down and rebuilding the
-  // realtime channel.
-  useEffect(() => {
-    if (!conversationId) {
-      setReactions([]);
-      return;
-    }
-    const supabase = createClient();
-    let cancelled = false;
-
-    (async () => {
-      const { data, error } = await supabase
-        .from('message_reactions')
-        .select('*')
-        .eq('conversation_id', conversationId);
-      if (cancelled) return;
-      if (error) {
-        console.error('Failed to fetch reactions:', error);
-        return;
-      }
-      setReactions((data as MessageReaction[]) ?? []);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, setReactions]);
 
   // Reactions realtime subscription per conversation. Subscribing here
   // (not at the page level) keeps the channel scoped to the visible
@@ -453,16 +479,22 @@ export function MessageThread({
       )
       .on(
         'postgres_changes',
+        // Realtime can't filter deletes, and a deleted row only carries
+        // its id, so listen to every delete and match on the id. With a
+        // filter, a removed reaction never reached the open chat.
         {
           event: 'DELETE',
           schema: 'public',
           table: 'message_reactions',
-          filter: `conversation_id=eq.${conversationId}`,
         },
         (payload) => {
           const old = payload.old as Partial<MessageReaction>;
           if (!old?.id) return;
-          setReactions((prev) => prev.filter((r) => r.id !== old.id));
+          setReactions((prev) =>
+            prev.some((r) => r.id === old.id)
+              ? prev.filter((r) => r.id !== old.id)
+              : prev
+          );
         }
       )
       .subscribe();
@@ -470,7 +502,7 @@ export function MessageThread({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, [conversationId, setReactions]);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
@@ -926,7 +958,7 @@ export function MessageThread({
         setReactions(snapshot);
       }
     },
-    [conversation, user?.id]
+    [conversation, user?.id, setReactions]
   );
 
   const handleAssignChange = useCallback(
