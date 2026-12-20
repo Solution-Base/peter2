@@ -875,7 +875,10 @@
         "3": "Dicoba 3 kali",
         "all": "Semua percobaan",
         "4plus": "Dicoba 4+ kali"
-      }
+      },
+      "excludedHeader": "{count, plural, other {# kontak}} tidak dikirimi karena tag pengecualian",
+      "excludedFilter": "Dikecualikan ({count, number})",
+      "excludedNotRecorded": "Dikecualikan (tidak tercatat untuk siaran ini)"
     },
     "new": {
       "title": "Blast Baru",
@@ -1103,6 +1106,12 @@
       "pending": "Nama tampilan “{name}” masih ditinjau Meta, jadi pelanggan melihat nomor Anda.",
       "notApproved": "Nama tampilan “{name}” tidak disetujui Meta, jadi pelanggan melihat nomor Anda.",
       "noName": "Nomor ini belum punya nama tampilan yang disetujui, jadi pelanggan melihat nomor Anda."
+    },
+    "excluded": {
+      "contact": "Kontak",
+      "numberThen": "Nomor saat dibuat",
+      "excludedBy": "Dikecualikan oleh",
+      "nowNumber": "Sekarang {phone}"
     }
   },
   "Automations": {

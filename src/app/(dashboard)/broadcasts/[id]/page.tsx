@@ -27,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -47,6 +48,7 @@ import {
   AlertTriangle,
   ImageIcon,
   Square,
+  UserX,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getBroadcastStatus, getRecipientStatus } from '@/lib/broadcast-status';
@@ -56,6 +58,10 @@ import { BroadcastRecipientList } from '@/components/broadcasts/recipient-list';
 import { UnsentBanner } from '@/components/broadcasts/unsent-banner';
 import { fetchBroadcastRecipients } from '@/lib/broadcasts/recipients';
 import { RetryConfirmationDialog } from '@/components/broadcasts/retry-confirmation-dialog';
+import {
+  BroadcastExcludedList,
+  type BroadcastExclusion,
+} from '@/components/broadcasts/excluded-list';
 import {
   Tooltip,
   TooltipContent,
@@ -242,9 +248,11 @@ export default function BroadcastDetailPage() {
   const deferredRecipientSearch = useDeferredValue(recipientSearch);
   const [filtering, startFiltering] = useTransition();
   const [loadingRecipients, setLoadingRecipients] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<RecipientStatus | 'all'>(
-    'all'
-  );
+  // 'excluded' lists who the exclude tags left out instead of recipients.
+  const [statusFilter, setStatusFilter] = useState<
+    RecipientStatus | 'all' | 'excluded'
+  >('all');
+  const [exclusions, setExclusions] = useState<BroadcastExclusion[]>([]);
   const [attemptFilter, setAttemptFilter] = useState<AttemptFilter>('all');
   const [recipientCount, setRecipientCount] = useState(0);
   const [exporting, setExporting] = useState(false);
@@ -288,6 +296,30 @@ export default function BroadcastDetailPage() {
     setLoadingRecipients(true);
     try {
       const supabase = createClient();
+      if (statusFilter === 'excluded') {
+        const search = deferredRecipientSearch.trim().replace(/[%,()*]/g, ' ');
+        let query = supabase
+          .from('broadcast_exclusions')
+          .select('*, contact:contacts(phone)', { count: 'exact' })
+          .eq('broadcast_id', broadcastId);
+        if (search)
+          query = query.or(`name.ilike.*${search}*,phone.ilike.*${search}*`);
+        const [broadcastResult, exclusionResult] = await Promise.all([
+          supabase.from('broadcasts').select('*').eq('id', broadcastId).single(),
+          query
+            .order('name', { nullsFirst: false })
+            .order('id')
+            .range(recipientPage * 50, recipientPage * 50 + 49),
+        ]);
+        if (sequence !== refreshSequence.current) return;
+        if (broadcastResult.error) throw broadcastResult.error;
+        if (exclusionResult.error) throw exclusionResult.error;
+        setBroadcast(broadcastResult.data);
+        setExclusions((exclusionResult.data ?? []) as BroadcastExclusion[]);
+        setRecipientCount(exclusionResult.count ?? 0);
+        setError(null);
+        return;
+      }
       const [broadcastResult, recipientResult] = await Promise.all([
         supabase.from('broadcasts').select('*').eq('id', broadcastId).single(),
         supabase.rpc('broadcast_recipient_page', {
@@ -424,6 +456,7 @@ export default function BroadcastDetailPage() {
 
   const filteredRecipients = recipients.filter(
     (recipient) =>
+      statusFilter !== 'excluded' &&
       (statusFilter === 'all' || recipient.status === statusFilter) &&
       matchesAttempts(recipient.attempt_count ?? 1, attemptFilter)
   );
@@ -1158,7 +1191,9 @@ export default function BroadcastDetailPage() {
       >
         <div className="border-border flex flex-col gap-3 border-b p-4 @min-[50rem]:flex-row @min-[50rem]:items-center">
           <h2 className="text-foreground text-sm font-semibold whitespace-nowrap">
-            {statusFilter !== 'all' ||
+            {statusFilter === 'excluded'
+              ? t('excludedHeader', { count: recipientCount })
+              : statusFilter !== 'all' ||
             attemptFilter !== 'all' ||
             deferredRecipientSearch.trim()
               ? t('recipientsHeader', {
@@ -1193,10 +1228,16 @@ export default function BroadcastDetailPage() {
                   />
                 }
               >
-                <Filter className="h-3.5 w-3.5" />
+                {statusFilter === 'excluded' ? (
+                  <UserX className="h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <Filter className="h-3.5 w-3.5" aria-hidden />
+                )}
                 {statusFilter === 'all'
                   ? t('allStatuses')
-                  : tStatus(getRecipientStatus(statusFilter).label)}
+                  : statusFilter === 'excluded'
+                    ? t('excludedFilter', { count: broadcast.excluded_count ?? 0 })
+                    : tStatus(getRecipientStatus(statusFilter).label)}
                 <ChevronDown className="h-3 w-3" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="border-border bg-popover">
@@ -1223,6 +1264,29 @@ export default function BroadcastDetailPage() {
                     {tStatus(getRecipientStatus(s).label)}
                   </DropdownMenuItem>
                 ))}
+                {(audienceFilter.excludeTagIds?.length ?? 0) > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={broadcast.excluded_count == null}
+                      onClick={() =>
+                        startFiltering(() => setStatusFilter('excluded'))
+                      }
+                      className={
+                        statusFilter === 'excluded'
+                          ? 'text-primary'
+                          : 'text-popover-foreground'
+                      }
+                    >
+                      <UserX className="size-3.5" aria-hidden />
+                      {broadcast.excluded_count == null
+                        ? t('excludedNotRecorded')
+                        : t('excludedFilter', {
+                            count: broadcast.excluded_count,
+                          })}
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
 
@@ -1234,6 +1298,7 @@ export default function BroadcastDetailPage() {
                     size="sm"
                     className="h-10 px-3 whitespace-nowrap"
                     title={t('attemptsFilterLabel')}
+                    disabled={statusFilter === 'excluded'}
                   />
                 }
               >
@@ -1277,7 +1342,20 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
 
-        {filteredRecipients.length === 0 ? (
+        {statusFilter === 'excluded' ? (
+          exclusions.length === 0 ? (
+            <div className="flex h-32 items-center justify-center">
+              <p className="text-muted-foreground text-sm">
+                {t('noRecipientsFilter')}
+              </p>
+            </div>
+          ) : (
+            <BroadcastExcludedList
+              exclusions={exclusions}
+              tagsById={tagsById}
+            />
+          )
+        ) : filteredRecipients.length === 0 ? (
           <div className="flex h-32 items-center justify-center">
             <p className="text-muted-foreground text-sm">
               {broadcast.total_recipients === 0

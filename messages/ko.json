@@ -875,7 +875,10 @@
         "3": "3회 시도",
         "all": "모든 시도",
         "4plus": "4회 이상 시도"
-      }
+      },
+      "excludedHeader": "제외 태그로 빠진 연락처 {count, plural, other {#개}}",
+      "excludedFilter": "제외됨 ({count, number})",
+      "excludedNotRecorded": "제외됨 (이 브로드캐스트에는 기록 없음)"
     },
     "new": {
       "title": "새 브로드캐스트",
@@ -1103,6 +1106,12 @@
       "pending": "표시 이름 “{name}”이(가) 아직 Meta 검토 중이라 고객에게는 번호가 표시됩니다.",
       "notApproved": "표시 이름 “{name}”이(가) Meta 승인을 받지 못해 고객에게는 번호가 표시됩니다.",
       "noName": "이 번호에는 승인된 표시 이름이 없어 고객에게 번호가 표시됩니다."
+    },
+    "excluded": {
+      "contact": "연락처",
+      "numberThen": "생성 당시 번호",
+      "excludedBy": "제외 기준",
+      "nowNumber": "현재 {phone}"
     }
   },
   "Automations": {

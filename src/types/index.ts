@@ -460,6 +460,8 @@ export interface Broadcast {
   /** This broadcast's speed (messages per second); null uses the workspace speed. */
   send_mps?: number | null;
   send_heartbeat_at?: string | null;
+  /** Contacts the exclude tags left out; null when not recorded (before migration 087). */
+  excluded_count?: number | null;
   id: string;
   user_id: string;
   name: string;

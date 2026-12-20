@@ -875,7 +875,10 @@
         "3": "Tried 3 times",
         "all": "Any tries",
         "4plus": "Tried 4+ times"
-      }
+      },
+      "excludedHeader": "{count, plural, one {# contact} other {# contacts}} left out by the exclude tags",
+      "excludedFilter": "Excluded ({count, number})",
+      "excludedNotRecorded": "Excluded (not recorded for this broadcast)"
     },
     "new": {
       "title": "New Broadcast",
@@ -1103,6 +1106,12 @@
       "pending": "Your display name “{name}” is still in review with Meta, so customers see your number instead.",
       "notApproved": "Your display name “{name}” isn't approved by Meta, so customers see your number instead.",
       "noName": "This number has no approved display name, so customers see your number."
+    },
+    "excluded": {
+      "contact": "Contact",
+      "numberThen": "Number when created",
+      "excludedBy": "Excluded by",
+      "nowNumber": "Now {phone}"
     }
   },
   "Automations": {
