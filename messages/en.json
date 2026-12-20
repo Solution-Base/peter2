@@ -867,7 +867,15 @@
       "scheduleTitle": "Schedule broadcast",
       "scheduleDesc": "Pick when to send it.",
       "toastScheduled": "Broadcast scheduled for {time}",
-      "searchRecipients": "Search by name, phone, or contact tag…"
+      "searchRecipients": "Search by name, phone, or contact tag…",
+      "attemptsFilterLabel": "Filter by number of tries",
+      "attemptsFilter": {
+        "1": "Tried once",
+        "2": "Tried twice",
+        "3": "Tried 3 times",
+        "all": "Any tries",
+        "4plus": "Tried 4+ times"
+      }
     },
     "new": {
       "title": "New Broadcast",

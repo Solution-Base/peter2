@@ -867,7 +867,15 @@
       "scheduleTitle": "브로드캐스트 예약",
       "scheduleDesc": "전송할 시간을 선택하세요.",
       "toastScheduled": "브로드캐스트가 {time}에 예약되었습니다",
-      "searchRecipients": "이름, 전화번호 또는 연락처 태그 검색…"
+      "searchRecipients": "이름, 전화번호 또는 연락처 태그 검색…",
+      "attemptsFilterLabel": "시도 횟수로 필터",
+      "attemptsFilter": {
+        "1": "1회 시도",
+        "2": "2회 시도",
+        "3": "3회 시도",
+        "all": "모든 시도",
+        "4plus": "4회 이상 시도"
+      }
     },
     "new": {
       "title": "새 브로드캐스트",

@@ -867,7 +867,15 @@
       "scheduleTitle": "Jadwalkan blast",
       "scheduleDesc": "Pilih kapan blast dikirim.",
       "toastScheduled": "Blast dijadwalkan pada {time}",
-      "searchRecipients": "Cari nama, telepon, atau tag kontak…"
+      "searchRecipients": "Cari nama, telepon, atau tag kontak…",
+      "attemptsFilterLabel": "Saring menurut jumlah percobaan",
+      "attemptsFilter": {
+        "1": "Dicoba 1 kali",
+        "2": "Dicoba 2 kali",
+        "3": "Dicoba 3 kali",
+        "all": "Semua percobaan",
+        "4plus": "Dicoba 4+ kali"
+      }
     },
     "new": {
       "title": "Blast Baru",

@@ -177,6 +177,21 @@ const RECIPIENT_STATUSES: readonly RecipientStatus[] = [
   'failed',
 ];
 
+/** How many times a recipient was tried: any, exactly 1–3, or 4 or more. */
+const ATTEMPT_FILTERS = ['all', '1', '2', '3', '4plus'] as const;
+type AttemptFilter = (typeof ATTEMPT_FILTERS)[number];
+
+function attemptBounds(filter: AttemptFilter) {
+  if (filter === 'all') return {};
+  if (filter === '4plus') return { p_min_attempts: 4 };
+  return { p_min_attempts: Number(filter), p_max_attempts: Number(filter) };
+}
+
+function matchesAttempts(attempts: number, filter: AttemptFilter) {
+  if (filter === 'all') return true;
+  return filter === '4plus' ? attempts >= 4 : attempts === Number(filter);
+}
+
 /**
  * CSV export helper — RFC 4180 quoting. Quote every field so
  * commas/newlines/quotes round-trip cleanly.
@@ -230,12 +245,13 @@ export default function BroadcastDetailPage() {
   const [statusFilter, setStatusFilter] = useState<RecipientStatus | 'all'>(
     'all'
   );
+  const [attemptFilter, setAttemptFilter] = useState<AttemptFilter>('all');
   const [recipientCount, setRecipientCount] = useState(0);
   const [exporting, setExporting] = useState(false);
   const { page: recipientPage, setPage: setRecipientPage } = useListPage(
     recipientCount,
     50,
-    `${statusFilter}:${deferredRecipientSearch}`
+    `${statusFilter}:${attemptFilter}:${deferredRecipientSearch}`
   );
   const refreshSequence = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -280,6 +296,7 @@ export default function BroadcastDetailPage() {
           p_search: deferredRecipientSearch,
           p_limit: 50,
           p_offset: recipientPage * 50,
+          ...attemptBounds(attemptFilter),
         }),
       ]);
       if (sequence !== refreshSequence.current) return;
@@ -298,7 +315,14 @@ export default function BroadcastDetailPage() {
         setLoadingRecipients(false);
       }
     }
-  }, [broadcastId, statusFilter, deferredRecipientSearch, recipientPage, t]);
+  }, [
+    broadcastId,
+    statusFilter,
+    attemptFilter,
+    deferredRecipientSearch,
+    recipientPage,
+    t,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -399,7 +423,9 @@ export default function BroadcastDetailPage() {
   }, [isSending, refresh]);
 
   const filteredRecipients = recipients.filter(
-    (recipient) => statusFilter === 'all' || recipient.status === statusFilter
+    (recipient) =>
+      (statusFilter === 'all' || recipient.status === statusFilter) &&
+      matchesAttempts(recipient.attempt_count ?? 1, attemptFilter)
   );
 
   /**
@@ -1135,7 +1161,9 @@ export default function BroadcastDetailPage() {
       >
         <div className="border-border flex flex-col gap-3 border-b p-4 @min-[50rem]:flex-row @min-[50rem]:items-center">
           <h2 className="text-foreground text-sm font-semibold whitespace-nowrap">
-            {statusFilter !== 'all' || deferredRecipientSearch.trim()
+            {statusFilter !== 'all' ||
+            attemptFilter !== 'all' ||
+            deferredRecipientSearch.trim()
               ? t('recipientsHeader', {
                   filtered: recipientCount,
                   total: broadcast.total_recipients,
@@ -1201,12 +1229,46 @@ export default function BroadcastDetailPage() {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-10 px-3 whitespace-nowrap"
+                    title={t('attemptsFilterLabel')}
+                  />
+                }
+              >
+                <RotateCw className="h-3.5 w-3.5" aria-hidden />
+                {t(`attemptsFilter.${attemptFilter}`)}
+                <ChevronDown className="h-3 w-3" aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="border-border bg-popover">
+                {ATTEMPT_FILTERS.map((option) => (
+                  <DropdownMenuItem
+                    key={option}
+                    onClick={() =>
+                      startFiltering(() => setAttemptFilter(option))
+                    }
+                    className={
+                      attemptFilter === option
+                        ? 'text-primary'
+                        : 'text-popover-foreground'
+                    }
+                  >
+                    {t(`attemptsFilter.${option}`)}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
             <Button
               variant="outline"
               size="sm"
               onClick={handleExport}
               disabled={exporting || broadcast.total_recipients === 0}
-              className="h-10 px-3 whitespace-nowrap"
+              className="col-span-2 h-10 px-3 whitespace-nowrap @min-[50rem]:col-span-1"
             >
               {exporting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
