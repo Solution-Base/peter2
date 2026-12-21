@@ -294,6 +294,7 @@ If a required skill, runtime, browser, dependency, or environment is unavailable
 - Use Conventional Commits with appropriate scope.
 - No attribution or Co-Authored-By lines.
 - Preserve generated revert messages.
+- Preserve automatically generated merge commit messages exactly. Do not customize, rewrite, or replace them.
 
 ## Replies
 
