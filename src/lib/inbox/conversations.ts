@@ -74,3 +74,17 @@ export function matchesContactFilters(
 
   return true;
 }
+
+/**
+ * WhatsApp's chat order: newest message first, sent or received, whether
+ * or not the chat is unread. Matches inbox_conversation_page (migration 088).
+ */
+export function compareConversations(
+  a: Pick<Conversation, 'id' | 'last_message_at'>,
+  b: Pick<Conversation, 'id' | 'last_message_at'>
+): number {
+  const at = a.last_message_at ? Date.parse(a.last_message_at) : -Infinity;
+  const bt = b.last_message_at ? Date.parse(b.last_message_at) : -Infinity;
+  if (at !== bt) return at === -Infinity ? 1 : bt === -Infinity ? -1 : bt - at;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}

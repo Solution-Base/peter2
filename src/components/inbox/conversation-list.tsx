@@ -4,13 +4,14 @@ import { contactDisplayName } from '@/lib/contacts/display-name';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
+  compareConversations,
   matchesContactFilters,
   normalizeConversations,
 } from '@/lib/inbox/conversations';
 import { sessionWindow } from '@/lib/inbox/session-window';
 import { cn } from '@/lib/utils';
 import type { Conversation, ConversationStatus, Tag } from '@/types';
-import { ChevronDown, X, Clock } from 'lucide-react';
+import { ArrowUp, ChevronDown, X, Clock } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { useTranslations } from 'next-intl';
 import { SearchInput } from '@/components/ui/search-input';
@@ -44,6 +45,12 @@ interface ConversationListProps {
    * for the next full resync.
    */
   latestInbound?: { conversationId: string; at: string } | null;
+  /** Increment to reload just the page on screen (new activity elsewhere). */
+  refreshToken?: number;
+  /** Told the page on screen whenever it changes. */
+  onPageChange?: (page: number) => void;
+  /** Chats with new activity since leaving the first page, which now sit there. */
+  newOnFirstPage?: number;
 }
 
 const STATUS_COLORS: Record<ConversationStatus, string> = {
@@ -61,6 +68,9 @@ export function ConversationList({
   onConversationsLoaded,
   resyncToken = 0,
   latestInbound = null,
+  refreshToken = 0,
+  onPageChange,
+  newOnFirstPage = 0,
 }: ConversationListProps) {
   const t = useTranslations('Inbox.conversationList');
   const tActivity = useTranslations('Activity');
@@ -112,6 +122,9 @@ export function ConversationList({
     selectedCompany,
   ]);
   const { page, setPage } = useListPage(total, 25, filterKey);
+  useEffect(() => {
+    onPageChange?.(page);
+  }, [page, onPageChange]);
   const loadedPage = useRef('');
 
   // Keep the latest callback in a ref so the fetch effect below can
@@ -180,6 +193,7 @@ export function ConversationList({
     };
   }, [
     resyncToken,
+    refreshToken,
     filterKey,
     page,
     filter,
@@ -263,21 +277,12 @@ export function ConversationList({
       });
     }
 
-    // Anything waiting on a reply floats to the top; within each group the
-    // most recent message wins. The query already returns rows in
-    // `last_message_at DESC`, but that alone buries an unread thread the
-    // moment a busier conversation gets a newer message. Sort a copy —
-    // `result` can still be the `conversations` array itself when no
-    // filter narrowed it, and sorting in place would mutate the parent's
-    // state.
-    return [...result].sort((a, b) => {
-      const unreadDelta =
-        (b.unread_count > 0 ? 1 : 0) - (a.unread_count > 0 ? 1 : 0);
-      if (unreadDelta !== 0) return unreadDelta;
-      const at = a.last_message_at ? Date.parse(a.last_message_at) : 0;
-      const bt = b.last_message_at ? Date.parse(b.last_message_at) : 0;
-      return bt - at;
-    });
+    // WhatsApp's order: the chat with the newest message, sent or
+    // received, comes first; unread chats are not pulled to the top. Sort
+    // a copy — `result` can still be the `conversations` array itself when
+    // no filter narrowed it, and sorting in place would mutate the
+    // parent's state.
+    return [...result].sort(compareConversations);
   }, [conversations, filter, search, selectedTagIds, selectedCompany]);
 
   const toggleTag = useCallback((id: string) => {
@@ -522,6 +527,20 @@ export function ConversationList({
           every conversation instead of shrinking to the remaining
           space — the list then overflows and gets clipped by the
           parent's overflow-hidden with no scrollbar (issue #229). */}
+      {page > 0 && newOnFirstPage > 0 && (
+        <div className="border-border border-b p-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="h-9 w-full"
+            onClick={() => setPage(0)}
+          >
+            <ArrowUp className="size-4" aria-hidden />
+            {t('newOnFirstPage', { count: newOnFirstPage })}
+          </Button>
+        </div>
+      )}
       <ScrollArea className="min-h-0 flex-1">
         {loading ? (
           <div

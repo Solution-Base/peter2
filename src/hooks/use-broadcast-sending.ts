@@ -1,5 +1,8 @@
 'use client';
-import type { CsvAudienceContact } from '@/lib/broadcasts/audience';
+import type {
+  CsvAudienceContact,
+  ResolvedAudience,
+} from '@/lib/broadcasts/audience';
 
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -22,6 +25,7 @@ import { chunkIds, chunkRows, fetchAllRows } from '@/lib/supabase/batching';
 import { isHeaderMediaKind } from '@/lib/media-specs';
 import { uploadHeaderMedia } from '@/lib/broadcasts/upload-header-media';
 import { finishBroadcast } from '@/lib/broadcasts/finish-broadcast';
+import { exclusionRows, saveExclusions } from '@/lib/broadcasts/exclusions';
 import { resolveAudience as resolveWizardAudience } from '@/lib/broadcasts/audience';
 import type {
   AudienceConfig,
@@ -51,6 +55,8 @@ interface BroadcastPayload {
   headerMediaUrl?: string;
   /** Meta media id from an already-uploaded file for the same header. */
   headerMediaId?: string;
+  /** This broadcast's speed in messages per second (wizard's last step). */
+  sendMps?: number;
   /**
    * ISO time to send at. When set, the broadcast and its recipients are
    * saved as 'scheduled' and nothing is sent now — the cron (or "Start
@@ -125,7 +131,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     null
   );
 
-  async function resolveAudience(audience: AudienceConfig): Promise<Contact[]> {
+  async function resolveAudience(
+    audience: AudienceConfig
+  ): Promise<{ contacts: Contact[]; excluded?: ResolvedAudience }> {
     const supabase = createClient();
     const countryCode =
       audience.type === 'csv' ? await fetchDefaultCountryCode() : undefined;
@@ -134,16 +142,27 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       audience,
       countryCode ? (phone) => toMetaPhone(phone, countryCode) : undefined
     );
-    if (!resolved) return [];
+    if (!resolved) return { contacts: [] };
+    const excluded = resolved.excluded;
     if (resolved.kind === 'csv')
-      return upsertCsvContacts(supabase, resolved.contacts, countryCode!);
+      return {
+        contacts: await upsertCsvContacts(
+          supabase,
+          resolved.contacts,
+          countryCode!
+        ),
+        excluded,
+      };
     if (resolved.kind === 'ids')
-      return fetchContactsByIds(supabase, resolved.ids);
+      return {
+        contacts: await fetchContactsByIds(supabase, resolved.ids),
+        excluded,
+      };
     const { rows, error } = await fetchAllRows<Contact>((from, to) =>
       supabase.from('contacts').select('*').order('id').range(from, to)
     );
     if (error) throw new Error(error.message);
-    return rows;
+    return { contacts: rows, excluded };
   }
 
   /**
@@ -286,7 +305,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       // ── Step 1: Resolve audience contacts ─────────────────────────
       setStage('resolving');
       setProgress(5);
-      const contacts = await resolveAudience(payload.audience);
+      const { contacts, excluded } = await resolveAudience(payload.audience);
 
       if (contacts.length === 0) {
         throw new Error('No contacts found for this audience.');
@@ -338,6 +357,7 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,
           },
+          send_mps: payload.sendMps ?? null,
           // A draft with a total of 0 is still being saved: nobody sees a
           // Start button for it and a start is refused (the total is set,
           // and it is scheduled, only after every recipient is saved).
@@ -422,6 +442,19 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
       // /api/broadcasts/{id}/start claims the draft and delivers it in
       // `after()`, so the send no longer depends on this tab staying open;
       // the detail page polls for live progress.
+      // Who the exclude tags left out, kept with the broadcast. Before the
+      // start, so the record exists by the time anyone opens it.
+      // A failure leaves it "not recorded" rather than stopping the send.
+      if (payload.audience.excludeTagIds?.length) {
+        const rows = await exclusionRows(
+          supabase,
+          broadcast.id,
+          excluded,
+          payload.audience.excludeTagIds
+        ).catch(() => null);
+        if (rows) await saveExclusions(supabase, broadcast.id, rows);
+      }
+
       setProgress(40);
       if (!payload.scheduledAt) setStage('starting');
       await finishBroadcast(

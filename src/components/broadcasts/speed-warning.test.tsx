@@ -56,23 +56,15 @@ describe('SendSpeedWarning', () => {
     ).toBe('Plain note');
   });
 
-  it('gives the time for these recipients and links to the setting', () => {
-    const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale="en" messages={en} timeZone="UTC">
-        <SendSpeedWarning speed={80} count={5000} fallback="Plain note" />
-      </NextIntlClientProvider>
-    );
-    expect(html).toContain('href="/settings?tab=broadcasts"');
-    expect(html).toContain('target="_blank"');
+  it('gives the time for these recipients', () => {
     expect(
       render(<SendSpeedWarning speed={80} count={5000} fallback="x" />)
     ).toBe(
       'High speed: check each broadcast before you send it At 80 messages ' +
         'per second, these 5,000 messages go out in about 63 seconds. ' +
         "Sent messages can't be taken back, and about 320 more can still " +
-        'go out after you press Stop. Change the speed in Settings ' +
-        '(opens in a new tab)'
-    );
+        'go out after you press Stop.'
+    )
   });
 
   it('never counts more after Stop than there are messages', () => {

@@ -158,7 +158,8 @@
       "untagged": "태그 없음",
       "loadError": "대화를 불러올 수 없습니다. 다시 시도하세요.",
       "refreshError": "대화를 새로 고치지 못했습니다. 목록이 최신 상태가 아닐 수 있습니다.",
-      "retry": "다시 시도"
+      "retry": "다시 시도",
+      "newOnFirstPage": "1페이지에 새 메시지가 있는 대화 {count, plural, other {#개}}"
     },
     "messageThread": {
       "backToConversations": "대화 목록으로 돌아가기",
@@ -319,6 +320,14 @@
       "resumed": "AI가 재개되었습니다.",
       "updateError": "AI 어시스턴트를 업데이트하지 못했습니다.",
       "networkError": "서버에 연결할 수 없습니다."
+    },
+    "sharedContact": {
+      "save": "연락처 저장",
+      "copyNumber": "번호 복사",
+      "copyNumberOf": "{number} 복사",
+      "copied": "번호를 복사했습니다",
+      "copyFailed": "번호를 복사하지 못했습니다",
+      "notOnWhatsApp": "WhatsApp 미사용"
     }
   },
   "Contacts": {
@@ -867,7 +876,18 @@
       "scheduleTitle": "브로드캐스트 예약",
       "scheduleDesc": "전송할 시간을 선택하세요.",
       "toastScheduled": "브로드캐스트가 {time}에 예약되었습니다",
-      "searchRecipients": "이름, 전화번호 또는 연락처 태그 검색…"
+      "searchRecipients": "이름, 전화번호 또는 연락처 태그 검색…",
+      "attemptsFilterLabel": "시도 횟수로 필터",
+      "attemptsFilter": {
+        "1": "1회 시도",
+        "2": "2회 시도",
+        "3": "3회 시도",
+        "all": "모든 시도",
+        "4plus": "4회 이상 시도"
+      },
+      "excludedHeader": "제외 태그로 빠진 연락처 {count, plural, other {#개}}",
+      "excludedFilter": "제외됨 ({count, number})",
+      "excludedNotRecorded": "제외됨 (이 브로드캐스트에는 기록 없음)"
     },
     "new": {
       "title": "새 브로드캐스트",
@@ -939,7 +959,8 @@
         "noMatch": "이 대상과 일치하는 연락처가 없습니다. 계속하려면 선택을 변경하세요.",
         "estimateFailed": "대상을 계산하지 못했습니다. 선택을 변경해 보세요.",
         "untagged": "태그 없음",
-        "excludedCount": "수신자 {count}명 제외"
+        "excludedCount": "수신자 {count}명 제외",
+        "listedAt": "{time, date, medium} {time, time, short} 기준 연락처입니다. 이후에 추가된 연락처는 포함되지 않습니다."
       },
       "personalize": {
         "buttonVariable": "버튼 {number}: {name}",
@@ -1041,7 +1062,8 @@
           "starting": "발송 시작 중…"
         },
         "savingCounts": "{total}명 중 {done}명 저장됨 · {remaining}명 남음",
-        "previewUnavailable": "메시지 미리보기를 불러올 수 없습니다. 대화 상자를 닫고 다시 시도하세요."
+        "previewUnavailable": "메시지 미리보기를 불러올 수 없습니다. 대화 상자를 닫고 다시 시도하세요.",
+        "speedLoading": "전송 속도 불러오는 중…"
       },
       "contactList": {
         "title": "수신자",
@@ -1068,6 +1090,38 @@
       "startingSoon": "예약 시간이 되어 시작을 기다리고 있습니다",
       "sendingDuration": "발송 진행 시간",
       "sentDuration": "발송 소요 시간"
+    },
+    "retry": {
+      "title": "실패한 {count, plural, other {#명}}에게 다시 보낼까요?",
+      "titleOne": "{name}에게 다시 보낼까요?",
+      "titleOneUnknown": "이 수신자에게 다시 보낼까요?",
+      "description": "같은 메시지를 다시 보냅니다. 이미 받은 수신자에게는 보내지 않습니다.",
+      "whyFailed": "실패 이유",
+      "otherReasons": "기타 이유",
+      "tries": "이전 시도: 1회 {once, number} · 2회 {twice, number} · 3회 이상 {more, number}",
+      "changed": "마지막 시도 이후 번호가 바뀐 수신자 {count, plural, other {#명}}. 새 번호로 보냅니다.",
+      "noContact": "삭제된 연락처 {count, plural, other {#개}}는 다시 보낼 수 없습니다.",
+      "number": "번호",
+      "changedOne": "마지막으로 {phone}(으)로 시도했습니다. 새 번호로 보냅니다.",
+      "lastError": "실패 이유",
+      "unknownError": "알 수 없는 오류",
+      "triedSoFar": "시도",
+      "times": "{count, plural, other {#회}}",
+      "message": "메시지 · {template}",
+      "confirm": "{count, plural, other {#명}}에게 다시 보내기",
+      "confirmOne": "이 수신자에게 다시 보내기"
+    },
+    "sender": {
+      "from": "보낸 사람",
+      "pending": "표시 이름 “{name}”이(가) 아직 Meta 검토 중이라 고객에게는 번호가 표시됩니다.",
+      "notApproved": "표시 이름 “{name}”이(가) Meta 승인을 받지 못해 고객에게는 번호가 표시됩니다.",
+      "noName": "이 번호에는 승인된 표시 이름이 없어 고객에게 번호가 표시됩니다."
+    },
+    "excluded": {
+      "contact": "연락처",
+      "numberThen": "생성 당시 번호",
+      "excludedBy": "제외 기준",
+      "nowNumber": "현재 {phone}"
     }
   },
   "Automations": {
@@ -1925,7 +1979,7 @@
     },
     "security": {
       "title": "로그인 & 보안",
-      "description": "비밀번호를 변경하고 기기에서 로그아웃하세요. 계정을 안전하게 유지하는 데 도움이 됩니다."
+      "description": "비밀번호를 변경하고, 로그인된 곳을 확인하고, 기기에서 로그아웃하세요. 계정을 안전하게 지켜 줍니다."
     },
     "apiKeys": {
       "title": "API 키",
@@ -1979,7 +2033,8 @@
       "save": "브로드캐스트 발송 속도 저장",
       "saving": "저장 중…",
       "saved": "브로드캐스트 발송 속도를 저장했습니다.",
-      "saveFailed": "브로드캐스트 발송 속도를 저장할 수 없습니다. 다시 시도해 주세요."
+      "saveFailed": "브로드캐스트 발송 속도를 저장할 수 없습니다. 다시 시도해 주세요.",
+      "startingSpeed": "새 브로드캐스트는 모두 이 속도로 시작하며, 브로드캐스트를 보낼 수 있는 사람은 누구나 해당 브로드캐스트의 속도를 바꿀 수 있습니다."
     },
     "deals": {
       "title": "딜 & 통화",
@@ -2059,6 +2114,28 @@
       "reindex": "재색인",
       "reindexTooltip": "모든 문서를 다시 임베딩합니다 (예: 임베딩 키 추가 후)",
       "loading": "불러오는 중…"
+    },
+    "loginHistory": {
+      "title": "로그인 기록",
+      "description": "계정에 로그인한 모든 기기를 최신순으로 보여 줍니다. 아직 로그인된 세션은 표시됩니다.",
+      "descriptionAdmin": "로그인한 모든 기기를 최신순으로 보여 줍니다. 소유자나 관리자는 각 멤버의 기록도 볼 수 있습니다.",
+      "person": "누구의 기록",
+      "you": "나",
+      "unnamed": "이름 없는 멤버",
+      "refresh": "새로고침",
+      "loading": "로그인 기록을 불러오는 중…",
+      "loadFailed": "로그인 기록을 불러오지 못했습니다. 새로고침을 눌러 보세요.",
+      "empty": "아직 기록된 로그인이 없습니다. 지금부터 로그인이 기록됩니다.",
+      "browserOn": "{os}의 {browser}",
+      "unknownDevice": "알 수 없는 기기",
+      "thisDevice": "이 기기",
+      "signedIn": "로그인됨",
+      "signedOut": "로그아웃됨",
+      "ended": "종료됨",
+      "signedInAt": "{time}에 로그인",
+      "lastActive": "마지막 활동 {time}",
+      "signedOutAt": "{time}에 로그아웃",
+      "ip": "IP 주소 {ip}"
     }
   },
   "LanguageToggle": {
@@ -2101,9 +2178,19 @@
     "title": "빠른 전송 속도: 보내기 전에 브로드캐스트를 꼼꼼히 확인하세요",
     "settingBody": "보낸 메시지는 되돌릴 수 없습니다. 초당 {speed, number}개로 보내면 연락처 1,000명에게 약 {duration} 안에 브로드캐스트가 전송되며, 중지를 누른 뒤에도 약 {afterStop, number}개의 메시지가 더 전송될 수 있습니다.",
     "sendBody": "초당 {speed, number}개로 보내면 이 {count, plural, other {#개 메시지}}가 약 {duration} 안에 전송됩니다. 보낸 메시지는 되돌릴 수 없으며, 중지를 누른 뒤에도 약 {afterStop, number}개가 더 전송될 수 있습니다.",
-    "changeSpeed": "설정에서 속도 변경",
-    "newTab": "(새 탭에서 열림)",
     "seconds": "{count, plural, other {#초}}",
-    "minutes": "{count, plural, other {#분}}"
+    "minutes": "{count, plural, other {#분}}",
+    "fieldLabel": "전송 속도",
+    "perSecond": "초당 메시지 수",
+    "value": "초당 {speed, number}개",
+    "durationFor": "{count, plural, other {#명}}에게 약 {duration} 걸립니다.",
+    "limit": "이 번호는 WhatsApp에서 초당 최대 {max, number}개까지 허용됩니다.",
+    "limitFallback": "WhatsApp 한도를 확인할 수 없어 초당 최대 {max, number}개까지 가능합니다.",
+    "tooHigh": "초당 {max}개 이하로 선택하세요.",
+    "change": "변경",
+    "save": "속도 저장",
+    "cancel": "취소",
+    "saveFailed": "속도를 저장하지 못했습니다. 다시 시도하세요.",
+    "appliesSoon": "진행 중인 전송은 몇 초 안에 새 속도로 바뀝니다."
   }
 }

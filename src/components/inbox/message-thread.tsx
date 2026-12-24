@@ -68,12 +68,15 @@ import {
 import { deleteAccountMedia } from '@/lib/storage/upload-media';
 import {
   getCachedMessages,
+  getCachedReactions,
   setCachedMessages,
+  setCachedReactions,
 } from '@/lib/inbox/message-cache';
 import { TemplatePicker } from './template-picker';
 import { AiThreadBanner } from './ai-thread-banner';
 import { buildReplyPreview } from './reply-quote';
 import { renderTemplateBody } from '@/lib/whatsapp/broadcast-message';
+import { tempMessageId } from '@/lib/inbox/optimistic';
 import { toast } from 'sonner';
 
 interface ReplyDraft {
@@ -248,7 +251,12 @@ export function MessageThread({
   const scrolledConversation = useRef<string | undefined>(undefined);
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [reactions, setReactions] = useState<MessageReaction[]>([]);
+  // Reactions, kept with the chat they belong to. A chat that was open
+  // before shows its cached reactions at once, with its messages.
+  const [reactionState, setReactionState] = useState<{
+    conversationId?: string;
+    rows: MessageReaction[];
+  }>({ rows: [] });
   // Purely visual spin state for the manual-refresh button. The actual
   // refetch is fire-and-forget through `onRefresh` (which bumps the
   // parent's resyncToken); the 700ms spin is just feedback so the click
@@ -323,6 +331,41 @@ export function MessageThread({
   const conversationId = conversation?.id;
   const hasUnread = (conversation?.unread_count ?? 0) > 0;
 
+  const reactions = useMemo(() => {
+    if (!conversationId) return [];
+    if (reactionState.conversationId === conversationId) {
+      return reactionState.rows;
+    }
+    return getCachedReactions(conversationId) ?? [];
+  }, [conversationId, reactionState]);
+
+  const setReactions = useCallback(
+    (
+      next: MessageReaction[] | ((prev: MessageReaction[]) => MessageReaction[])
+    ) => {
+      if (!conversationId) return;
+      setReactionState((state) => {
+        const prev =
+          state.conversationId === conversationId
+            ? state.rows
+            : (getCachedReactions(conversationId) ?? []);
+        return {
+          conversationId,
+          rows: typeof next === 'function' ? next(prev) : next,
+        };
+      });
+    },
+    [conversationId]
+  );
+
+  // Keep the cache current with every change, so reopening the chat
+  // shows the latest reactions straight away.
+  useEffect(() => {
+    if (reactionState.conversationId) {
+      setCachedReactions(reactionState.conversationId, reactionState.rows);
+    }
+  }, [reactionState]);
+
   // Fetch messages whenever the selected conversation changes. Kept
   // separate from the unread-reset effect so that incoming messages
   // arriving while the thread is open don't trigger a full refetch —
@@ -337,17 +380,31 @@ export function MessageThread({
       // Already have this thread cached → show it now and refresh quietly.
       setLoading(!getCachedMessages(conversationId));
 
-      const { rows: data, error } = await fetchAllRows<Message>((from, to) =>
+      // Reactions load alongside the messages and show with them, so
+      // they don't appear a moment after the chat opens.
+      const [{ rows: data, error }, reactionResult] = await Promise.all([
+        fetchAllRows<Message>((from, to) =>
+          supabase
+            .from('messages')
+            .select('*')
+            .eq('conversation_id', conversationId)
+            .order('created_at', { ascending: true })
+            .order('id')
+            .range(from, to)
+        ),
         supabase
-          .from('messages')
+          .from('message_reactions')
           .select('*')
-          .eq('conversation_id', conversationId)
-          .order('created_at', { ascending: true })
-          .order('id')
-          .range(from, to)
-      );
+          .eq('conversation_id', conversationId),
+      ]);
 
       if (cancelled) return;
+
+      if (reactionResult.error) {
+        console.error('Failed to fetch reactions:', reactionResult.error);
+      } else {
+        setReactions((reactionResult.data as MessageReaction[]) ?? []);
+      }
 
       if (error) {
         console.error('Failed to fetch messages:', error);
@@ -366,37 +423,7 @@ export function MessageThread({
     // the realtime channel reconnects or the tab regains focus —
     // realtime is best-effort and any message events sent while the WS
     // was disconnected or throttled are otherwise lost.
-  }, [conversationId, resyncToken]);
-
-  // Reactions fetch — pulls the current state from the DB. Kept separate
-  // from the channel subscription below so a `resyncToken` bump just
-  // refetches the rows without also tearing down and rebuilding the
-  // realtime channel.
-  useEffect(() => {
-    if (!conversationId) {
-      setReactions([]);
-      return;
-    }
-    const supabase = createClient();
-    let cancelled = false;
-
-    (async () => {
-      const { data, error } = await supabase
-        .from('message_reactions')
-        .select('*')
-        .eq('conversation_id', conversationId);
-      if (cancelled) return;
-      if (error) {
-        console.error('Failed to fetch reactions:', error);
-        return;
-      }
-      setReactions((data as MessageReaction[]) ?? []);
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [conversationId, resyncToken]);
+  }, [conversationId, resyncToken, setReactions]);
 
   // Reactions realtime subscription per conversation. Subscribing here
   // (not at the page level) keeps the channel scoped to the visible
@@ -452,16 +479,22 @@ export function MessageThread({
       )
       .on(
         'postgres_changes',
+        // Realtime can't filter deletes, and a deleted row only carries
+        // its id, so listen to every delete and match on the id. With a
+        // filter, a removed reaction never reached the open chat.
         {
           event: 'DELETE',
           schema: 'public',
           table: 'message_reactions',
-          filter: `conversation_id=eq.${conversationId}`,
         },
         (payload) => {
           const old = payload.old as Partial<MessageReaction>;
           if (!old?.id) return;
-          setReactions((prev) => prev.filter((r) => r.id !== old.id));
+          setReactions((prev) =>
+            prev.some((r) => r.id === old.id)
+              ? prev.filter((r) => r.id !== old.id)
+              : prev
+          );
         }
       )
       .subscribe();
@@ -469,7 +502,7 @@ export function MessageThread({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, [conversationId, setReactions]);
 
   // Clear any in-progress reply draft when the active conversation changes —
   // a quote pulled from conversation A shouldn't bleed into conversation B.
@@ -513,11 +546,34 @@ export function MessageThread({
     scrolledConversation.current = conversationId;
   }, [conversationId, lastMessageId]);
 
+  // Sends go out one at a time, in the order they were pressed, so quick
+  // messages reach the customer in the order they show in the chat.
+  const sendQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const queueSend = useCallback(<T,>(job: () => Promise<T>): Promise<T> => {
+    const run = sendQueueRef.current.then(job);
+    sendQueueRef.current = run.catch(() => undefined);
+    return run;
+  }, []);
+
+  // A failed send stays in the chat with a failed mark, like WhatsApp.
+  // When the server kept it, the bubble takes the saved row's id.
+  const markFailed = useCallback(
+    (tempId: string, keptId: unknown) => {
+      onUpdateMessage(
+        tempId,
+        typeof keptId === 'string'
+          ? { id: keptId, status: 'failed' }
+          : { status: 'failed' }
+      );
+    },
+    [onUpdateMessage]
+  );
+
   const handleSend = useCallback(
     async (text: string, replyToId?: string) => {
       if (!conversation) return false;
 
-      const tempId = `temp-${Date.now()}`;
+      const tempId = tempMessageId();
 
       // Optimistic update — shows the message immediately with "sending" status
       const optimisticMsg: Message = {
@@ -534,16 +590,18 @@ export function MessageThread({
       setReplyTo(null);
 
       try {
-        const res = await fetch('/api/whatsapp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            conversation_id: conversation.id,
-            message_type: 'text',
-            content_text: text,
-            reply_to_message_id: replyToId,
-          }),
-        });
+        const res = await queueSend(() =>
+          fetch('/api/whatsapp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              conversation_id: conversation.id,
+              message_type: 'text',
+              content_text: text,
+              reply_to_message_id: replyToId,
+            }),
+          })
+        );
 
         const payload = await res.json().catch(() => ({}));
 
@@ -551,8 +609,8 @@ export function MessageThread({
           const reason = payload?.error || `HTTP ${res.status}`;
           console.error('Failed to send message:', reason);
           toast.error(`Failed to send: ${reason}`);
-          // Mark the optimistic bubble as failed so the user sees what happened
-          onUpdateMessage(tempId, { status: 'failed' });
+          // The bubble stays in the chat, marked failed.
+          markFailed(tempId, payload?.kept_message_id);
           return false;
         }
 
@@ -569,7 +627,7 @@ export function MessageThread({
         return false;
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, queueSend, markFailed]
   );
 
   const handleSendMedia = useCallback(
@@ -584,7 +642,7 @@ export function MessageThread({
           ? payload.caption || payload.filename || 'Document'
           : payload.caption;
 
-      const tempId = `temp-${Date.now()}`;
+      const tempId = tempMessageId();
       const optimisticMsg: Message = {
         id: tempId,
         conversation_id: conversation.id,
@@ -601,18 +659,20 @@ export function MessageThread({
       setReplyTo(null);
 
       try {
-        const res = await fetch('/api/whatsapp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            conversation_id: conversation.id,
-            message_type: payload.kind,
-            media_url: payload.mediaUrl,
-            content_text: contentText,
-            filename: payload.filename,
-            reply_to_message_id: payload.replyToId,
-          }),
-        });
+        const res = await queueSend(() =>
+          fetch('/api/whatsapp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              conversation_id: conversation.id,
+              message_type: payload.kind,
+              media_url: payload.mediaUrl,
+              content_text: contentText,
+              filename: payload.filename,
+              reply_to_message_id: payload.replyToId,
+            }),
+          })
+        );
 
         const data = await res.json().catch(() => ({}));
 
@@ -620,12 +680,15 @@ export function MessageThread({
           const reason = data?.error || `HTTP ${res.status}`;
           console.error('Failed to send media:', reason);
           toast.error(`Failed to send: ${reason}`);
-          onUpdateMessage(tempId, { status: 'failed' });
-          // The upload never reached the recipient — GC the orphaned
-          // object rather than leaving it in the public bucket forever.
-          void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(
-            () => {}
-          );
+          markFailed(tempId, data?.kept_message_id);
+          // The failed message kept in the chat still shows the file.
+          // Otherwise nothing uses the upload, so remove it rather than
+          // leave it in the public bucket.
+          if (!data?.kept_message_id) {
+            void deleteAccountMedia(CHAT_MEDIA_BUCKET, payload.path).catch(
+              () => {}
+            );
+          }
           return false;
         }
 
@@ -642,14 +705,14 @@ export function MessageThread({
         return false;
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, queueSend, markFailed]
   );
 
   const handleSendInteractive = useCallback(
     async (payload: InteractiveMessagePayload, replyToId?: string) => {
       if (!conversation) return;
 
-      const tempId = `temp-${Date.now()}`;
+      const tempId = tempMessageId();
       // Optimistic bubble — renders the buttons/list immediately via the
       // interactive_payload, same as the persisted row will.
       const optimisticMsg: Message = {
@@ -666,16 +729,18 @@ export function MessageThread({
       onNewMessage(optimisticMsg);
 
       try {
-        const res = await fetch('/api/whatsapp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            conversation_id: conversation.id,
-            message_type: 'interactive',
-            interactive_payload: payload,
-            reply_to_message_id: replyToId,
-          }),
-        });
+        const res = await queueSend(() =>
+          fetch('/api/whatsapp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              conversation_id: conversation.id,
+              message_type: 'interactive',
+              interactive_payload: payload,
+              reply_to_message_id: replyToId,
+            }),
+          })
+        );
 
         const data = await res.json().catch(() => ({}));
 
@@ -683,7 +748,7 @@ export function MessageThread({
           const reason = data?.error || `HTTP ${res.status}`;
           console.error('Failed to send interactive message:', reason);
           toast.error(`Failed to send: ${reason}`);
-          onUpdateMessage(tempId, { status: 'failed' });
+          markFailed(tempId, data?.kept_message_id);
           return;
         }
 
@@ -695,7 +760,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: 'failed' });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, queueSend, markFailed]
   );
 
   const handleStatusChange = useCallback(
@@ -730,7 +795,7 @@ export function MessageThread({
 
       const renderedBody =
         renderTemplateBody(template.body_text, values.body) ?? '';
-      const tempId = `temp-${Date.now()}`;
+      const tempId = tempMessageId();
 
       const optimisticMsg: Message = {
         id: tempId,
@@ -745,27 +810,29 @@ export function MessageThread({
       onNewMessage(optimisticMsg);
 
       try {
-        const res = await fetch('/api/whatsapp/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            conversation_id: conversation.id,
-            message_type: 'template',
-            template_name: template.name,
-            template_language: template.language,
-            // Structured params drive the new send-builder path
-            // (header media + URL button substitution). Body values
-            // are mirrored under both shapes so the route can fall
-            // back if the template row isn't found locally.
-            template_message_params: {
-              body: values.body,
-              headerText: values.headerText,
-              buttonParams: values.buttonParams,
-            },
-            template_params: values.body,
-            content_text: renderedBody,
-          }),
-        });
+        const res = await queueSend(() =>
+          fetch('/api/whatsapp/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              conversation_id: conversation.id,
+              message_type: 'template',
+              template_name: template.name,
+              template_language: template.language,
+              // Structured params drive the new send-builder path
+              // (header media + URL button substitution). Body values
+              // are mirrored under both shapes so the route can fall
+              // back if the template row isn't found locally.
+              template_message_params: {
+                body: values.body,
+                headerText: values.headerText,
+                buttonParams: values.buttonParams,
+              },
+              template_params: values.body,
+              content_text: renderedBody,
+            }),
+          })
+        );
 
         const payload = await res.json().catch(() => ({}));
 
@@ -773,7 +840,7 @@ export function MessageThread({
           const reason = payload?.error || `HTTP ${res.status}`;
           console.error('Failed to send template:', reason);
           toast.error(`Failed to send template: ${reason}`);
-          onUpdateMessage(tempId, { status: 'failed' });
+          markFailed(tempId, payload?.kept_message_id);
           return;
         }
 
@@ -785,7 +852,7 @@ export function MessageThread({
         onUpdateMessage(tempId, { status: 'failed' });
       }
     },
-    [conversation, onNewMessage, onUpdateMessage]
+    [conversation, onNewMessage, onUpdateMessage, queueSend, markFailed]
   );
 
   // Build a quick id → Message map so reply quotes can be rendered without
@@ -864,7 +931,7 @@ export function MessageThread({
         return [
           ...prev,
           {
-            id: `temp-${Date.now()}`,
+            id: tempMessageId(),
             message_id: messageId,
             conversation_id: convId,
             actor_type: 'agent',
@@ -891,7 +958,7 @@ export function MessageThread({
         setReactions(snapshot);
       }
     },
-    [conversation, user?.id]
+    [conversation, user?.id, setReactions]
   );
 
   const handleAssignChange = useCallback(
@@ -1015,7 +1082,11 @@ export function MessageThread({
               <span className="text-muted-foreground truncate text-xs">
                 {contact.phone}
               </span>
-              <PhoneCountryWarning phone={contact.phone} conversion={contact.phone_conversion} tooltip />
+              <PhoneCountryWarning
+                phone={contact.phone}
+                conversion={contact.phone_conversion}
+                tooltip
+              />
             </div>
           </div>
           {/* Session timer badge. Shown only where the header actually
@@ -1342,7 +1413,9 @@ export function MessageThread({
       ) : (
         <MessageComposer
           key={`${user?.id}:${conversation.id}`}
-          draftKey={user ? `inbox:draft:${user.id}:${conversation.id}` : undefined}
+          draftKey={
+            user ? `inbox:draft:${user.id}:${conversation.id}` : undefined
+          }
           conversationId={conversation.id}
           sessionExpired={sessionInfo.expired}
           onSend={handleSend}

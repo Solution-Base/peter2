@@ -15,8 +15,11 @@
 // it goes back to draft with its recipients, so a scheduler that was down
 // can't send old broadcasts at a surprising time.
 //
+// It also closes sends that stopped making progress (a restart mid-send),
+// so they don't show "Sending" forever; see closeStalledBroadcasts.
+//
 // Response (200):
-//   { "started": 2, "skipped": 0 }
+//   { "started": 2, "skipped": 0, "closed": 0 }
 // ============================================================
 
 import { timingSafeEqual } from 'node:crypto';
@@ -28,6 +31,7 @@ import {
   planBroadcastStart,
   deliverBroadcast,
   finalizeBroadcastStatus,
+  closeStalledBroadcasts,
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
 
@@ -58,6 +62,7 @@ export async function GET(request: Request) {
   }
 
   const admin = supabaseAdmin();
+  const closed = await closeStalledBroadcasts(admin);
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const cutoff = new Date(now - maxLateMs()).toISOString();
@@ -117,5 +122,5 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ started, skipped: late?.length ?? 0 });
+  return NextResponse.json({ started, skipped: late?.length ?? 0, closed });
 }

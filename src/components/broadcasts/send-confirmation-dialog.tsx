@@ -22,40 +22,37 @@ import {
 } from '@/components/ui/dialog';
 import { BroadcastMessagePreview } from './message-preview';
 import { PhoneCountryWarning } from '@/components/phone-country-warning';
-import { SendSpeedWarning, useCurrentSendSpeed } from './speed-warning';
+import {
+  effectiveSendSpeed,
+  SendSpeedWarning,
+  useBroadcastSpeedSettings,
+} from './speed-warning';
+import { BroadcastSpeedControl } from './send-speed';
 
-export function SendConfirmationDialog({
-  open,
-  onOpenChange,
-  broadcast,
-  recipientId,
-  retry = false,
-  busy = false,
-  title,
-  confirmLabel,
-  onConfirm,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  broadcast: Broadcast;
-  recipientId?: string;
-  retry?: boolean;
-  busy?: boolean;
-  title: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-}) {
-  const t = useTranslations('Broadcasts.wizard');
-  const tActivity = useTranslations('Activity');
-  const [preview, setPreview] = useState<{
-    template: MessageTemplate;
-    body: string;
-    headerText?: string;
-    count: number;
-    phone: string | null;
-  } | null>(null);
+export interface BroadcastPreview {
+  template: MessageTemplate;
+  body: string;
+  headerText?: string;
+  /** How many recipients the confirmation is about. */
+  count: number;
+  phone: string | null;
+  /** The first of them, shown by name when there is only one. */
+  recipient: BroadcastRecipient | null;
+}
+
+/**
+ * The message these recipients get, rebuilt from the first of them the
+ * same way the send does: pending ones for a start, failed ones for a
+ * retry, or just `recipientId`.
+ */
+export function useBroadcastPreview(
+  open: boolean,
+  broadcast: Broadcast,
+  recipientId: string | undefined,
+  retry: boolean
+): { preview: BroadcastPreview | null; failed: boolean } {
+  const [preview, setPreview] = useState<BroadcastPreview | null>(null);
   const [failed, setFailed] = useState(false);
-  const sendSpeed = useCurrentSendSpeed(open);
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -106,6 +103,7 @@ export function SendConfirmationDialog({
           count: recipientResult.count ?? 0,
           phone:
             recipient?.contact?.phone ?? recipient?.phone_attempted ?? null,
+          recipient: recipient ?? null,
         });
     })().catch(() => {
       if (!cancelled) setFailed(true);
@@ -122,6 +120,42 @@ export function SendConfirmationDialog({
     recipientId,
     retry,
   ]);
+  return { preview, failed };
+}
+
+export function SendConfirmationDialog({
+  open,
+  onOpenChange,
+  broadcast,
+  recipientId,
+  busy = false,
+  title,
+  confirmLabel,
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  broadcast: Broadcast;
+  recipientId?: string;
+  busy?: boolean;
+  title: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}) {
+  const t = useTranslations('Broadcasts.wizard');
+  const tActivity = useTranslations('Activity');
+  const tSpeed = useTranslations('BroadcastSpeed');
+  const { preview, failed } = useBroadcastPreview(
+    open,
+    broadcast,
+    recipientId,
+    false
+  );
+  const speedSettings = useBroadcastSpeedSettings(open);
+  // A speed saved here shows at once; the page's copy catches up by realtime.
+  const [savedMps, setSavedMps] = useState<number | null>(null);
+  const ownMps = savedMps ?? broadcast.send_mps ?? null;
+  const sendSpeed = effectiveSendSpeed(ownMps, speedSettings);
   return (
     <Dialog
       open={open}
@@ -160,6 +194,20 @@ export function SendConfirmationDialog({
                 {t('scheduleSend.recipientCount', { count: preview.count })}
                 {preview.phone ? ` · ${preview.phone}` : ''}
               </p>
+              <div className="text-sm">
+                <p className="text-muted-foreground mb-1 text-xs">
+                  {tSpeed('fieldLabel')}
+                </p>
+                <BroadcastSpeedControl
+                  broadcastId={broadcast.id}
+                  ownMps={ownMps}
+                  settings={speedSettings}
+                  canEdit
+                  editable={!busy}
+                  pendingCount={preview.count}
+                  onSaved={setSavedMps}
+                />
+              </div>
               <BroadcastMessagePreview
                 template={preview.template}
                 bodyText={preview.body}
@@ -171,7 +219,7 @@ export function SendConfirmationDialog({
                     : undefined)
                 }
               />
-              <PhoneCountryWarning broadcastId={broadcast.id} recipientId={recipientId} retry={retry} />
+              <PhoneCountryWarning broadcastId={broadcast.id} recipientId={recipientId} />
               <SendSpeedWarning
                 speed={sendSpeed}
                 count={preview.count}

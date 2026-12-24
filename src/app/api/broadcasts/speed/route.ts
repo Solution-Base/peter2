@@ -1,32 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
-  getCurrentAccount, requireRole, toErrorResponse, type AccountContext,
+  getCurrentAccount, requireRole, toErrorResponse,
 } from '@/lib/auth/account';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
-import { DEFAULT_BROADCAST_SEND_MPS, getBroadcastSpeedLimit, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
-import { decrypt } from '@/lib/whatsapp/encryption';
-import { getPhoneNumberThroughput } from '@/lib/whatsapp/meta-api';
-
-async function loadSpeedLimit({ supabase, accountId }: AccountContext) {
-  const { data: config, error } = await supabase.from('whatsapp_config')
-    .select('phone_number_id, access_token, connection_type')
-    .eq('account_id', accountId).maybeSingle();
-  if (error) throw error;
-  if (!config?.connection_type) return getBroadcastSpeedLimit(null);
-  if (config.connection_type === 'coexistence') return getBroadcastSpeedLimit(null, true);
-
-  let accessToken: string;
-  try {
-    accessToken = decrypt(config.access_token);
-  } catch {
-    return getBroadcastSpeedLimit(null);
-  }
-  const throughput = await getPhoneNumberThroughput({
-    phoneNumberId: config.phone_number_id,
-    accessToken,
-  });
-  return getBroadcastSpeedLimit(throughput?.level);
-}
+import { DEFAULT_BROADCAST_SEND_MPS, MAX_BROADCAST_SEND_MPS } from '@/lib/whatsapp/broadcast-limits';
+import { isValidSendMps, loadSpeedLimit } from '@/lib/broadcasts/speed-limit';
 
 export async function GET() {
   try {
@@ -55,8 +33,7 @@ export async function PATCH(request: Request) {
 
     const body: { sendMps?: unknown } | null = await request.json().catch(() => null);
     const sendMps = body?.sendMps;
-    if (typeof sendMps !== 'number' || !Number.isInteger(sendMps) ||
-      sendMps < 1 || sendMps > MAX_BROADCAST_SEND_MPS) {
+    if (!isValidSendMps(sendMps, MAX_BROADCAST_SEND_MPS)) {
       return NextResponse.json({ error: 'Invalid broadcast speed' }, { status: 400 });
     }
 

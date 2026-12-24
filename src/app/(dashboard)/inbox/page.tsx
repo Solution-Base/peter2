@@ -8,6 +8,7 @@ import {
   removeCachedMessage,
   removeCachedConversation,
 } from '@/lib/inbox/message-cache';
+import { mergeInsertedMessage } from '@/lib/inbox/optimistic';
 import { contactDisplayName } from '@/lib/contacts/display-name';
 import { Suspense, useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -172,11 +173,44 @@ function InboxPageInner() {
    * realtime channel). The ref is kept in sync via the effect below.
    */
   const knownConvIdsRef = useRef<Set<string>>(new Set());
+  const conversationsRef = useRef<Conversation[]>([]);
   useEffect(() => {
     const next = new Set<string>();
     for (const c of conversations) next.add(c.id);
     knownConvIdsRef.current = next;
+    conversationsRef.current = conversations;
   }, [conversations]);
+
+  /**
+   * The list page on screen. A chat with new activity belongs on the
+   * first page, so on any later page it is not dropped into the page
+   * being read: the page reloads in its server order instead, and the
+   * list offers a way back to the first page.
+   */
+  const listPageRef = useRef(0);
+  const [firstPageActivity, setFirstPageActivity] = useState<string[]>([]);
+  const [listRefreshToken, setListRefreshToken] = useState(0);
+  const listRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const noteActivityOffFirstPage = useCallback((convId: string) => {
+    setFirstPageActivity((ids) =>
+      ids.includes(convId) ? ids : [...ids, convId]
+    );
+    if (listRefreshTimer.current) clearTimeout(listRefreshTimer.current);
+    listRefreshTimer.current = setTimeout(() => {
+      listRefreshTimer.current = null;
+      setListRefreshToken((n) => n + 1);
+    }, 500);
+  }, []);
+  useEffect(
+    () => () => {
+      if (listRefreshTimer.current) clearTimeout(listRefreshTimer.current);
+    },
+    []
+  );
+  const handleListPageChange = useCallback((page: number) => {
+    listPageRef.current = page;
+    if (page === 0) setFirstPageActivity([]);
+  }, []);
 
   // Pull the conversation row with its `contact` joined and merge it
   // into state. Needed because Supabase Realtime payloads only carry the
@@ -186,49 +220,59 @@ function InboxPageInner() {
   // conversations stuck on "No messages yet" until the user reloaded.
   // Also self-heals if a realtime event was missed: callers can invoke
   // this whenever they reference a conversation id they don't recognise.
-  const hydrateConversation = useCallback(async (convId: string) => {
-    if (hydratingConvIdsRef.current.has(convId)) return;
-    hydratingConvIdsRef.current.add(convId);
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from('conversations')
-        .select(CONVERSATION_SELECT)
-        .eq('id', convId)
-        .maybeSingle();
-      if (error) {
-        // Supabase errors have non-enumerable properties — log fields
-        // explicitly so the console message isn't just `{}`.
-        console.error('Failed to hydrate conversation:', {
-          message: error.message,
-          details: error.details,
-          hint: error.hint,
-          code: error.code,
-        });
-        return;
-      }
-      if (!data) return;
-      const fetched = normalizeConversation(data);
-      setConversations((prev) => {
-        const existing = prev.find((c) => c.id === fetched.id);
-        if (existing) {
-          // Already in state — keep its fields (a realtime UPDATE may
-          // have landed while the fetch was in flight and patched
-          // last_message_text / unread_count to fresher values than
-          // the row we just read). Only backfill `contact`, which the
-          // realtime payloads never carry.
-          return prev.map((c) =>
-            c.id === fetched.id
-              ? { ...c, contact: c.contact ?? fetched.contact }
-              : c
-          );
+  const hydrateConversation = useCallback(
+    async (convId: string) => {
+      if (hydratingConvIdsRef.current.has(convId)) return;
+      hydratingConvIdsRef.current.add(convId);
+      try {
+        const supabase = createClient();
+        const { data, error } = await supabase
+          .from('conversations')
+          .select(CONVERSATION_SELECT)
+          .eq('id', convId)
+          .maybeSingle();
+        if (error) {
+          // Supabase errors have non-enumerable properties — log fields
+          // explicitly so the console message isn't just `{}`.
+          console.error('Failed to hydrate conversation:', {
+            message: error.message,
+            details: error.details,
+            hint: error.hint,
+            code: error.code,
+          });
+          return;
         }
-        return [fetched, ...prev];
-      });
-    } finally {
-      hydratingConvIdsRef.current.delete(convId);
-    }
-  }, []);
+        if (!data) return;
+        const fetched = normalizeConversation(data);
+        if (
+          listPageRef.current > 0 &&
+          !knownConvIdsRef.current.has(fetched.id)
+        ) {
+          noteActivityOffFirstPage(fetched.id);
+          return;
+        }
+        setConversations((prev) => {
+          const existing = prev.find((c) => c.id === fetched.id);
+          if (existing) {
+            // Already in state — keep its fields (a realtime UPDATE may
+            // have landed while the fetch was in flight and patched
+            // last_message_text / unread_count to fresher values than
+            // the row we just read). Only backfill `contact`, which the
+            // realtime payloads never carry.
+            return prev.map((c) =>
+              c.id === fetched.id
+                ? { ...c, contact: c.contact ?? fetched.contact }
+                : c
+            );
+          }
+          return [fetched, ...prev];
+        });
+      } finally {
+        hydratingConvIdsRef.current.delete(convId);
+      }
+    },
+    [noteActivityOffFirstPage]
+  );
 
   // Check WhatsApp connection status on mount
   useEffect(() => {
@@ -296,15 +340,9 @@ function InboxPageInner() {
           activeConversation &&
           newMsg.conversation_id === activeConversation.id
         ) {
-          setMessages((prev) => {
-            // Avoid duplicates
-            if (prev.some((m) => m.id === newMsg.id)) return prev;
-            // Replace optimistic message if it exists
-            const withoutOptimistic = prev.filter(
-              (m) => !m.id.startsWith('temp-')
-            );
-            return [...withoutOptimistic, newMsg];
-          });
+          // Swap our own sending bubble for the saved row; other bubbles,
+          // a failed one included, stay.
+          setMessages((prev) => mergeInsertedMessage(prev, newMsg));
         }
 
         // Update conversation list preview. We need to know *synchronously*
@@ -312,7 +350,10 @@ function InboxPageInner() {
         // the preview and triggering a hydrate — see the comment on
         // knownConvIdsRef for why a closure flag inside the updater would
         // always read false here.
-        if (knownConvIdsRef.current.has(newMsg.conversation_id)) {
+        if (listPageRef.current > 0) {
+          // The chat now belongs on the first page.
+          noteActivityOffFirstPage(newMsg.conversation_id);
+        } else if (knownConvIdsRef.current.has(newMsg.conversation_id)) {
           setConversations((prev) =>
             prev.map((c) =>
               c.id === newMsg.conversation_id
@@ -349,7 +390,12 @@ function InboxPageInner() {
         );
       }
     },
-    [activeConversation, hydrateConversation, canMarkRead]
+    [
+      activeConversation,
+      hydrateConversation,
+      canMarkRead,
+      noteActivityOffFirstPage,
+    ]
   );
 
   // Handle realtime conversation events
@@ -379,7 +425,9 @@ function InboxPageInner() {
         // (realtime payloads never include joins). Skip both if we
         // already have the row — that shouldn't happen normally, but
         // out-of-order delivery would have us prepending a duplicate.
-        if (!knownConvIdsRef.current.has(conv.id)) {
+        if (listPageRef.current > 0) {
+          noteActivityOffFirstPage(conv.id);
+        } else if (!knownConvIdsRef.current.has(conv.id)) {
           setConversations((prev) => {
             if (prev.some((c) => c.id === conv.id)) return prev;
             return [conv, ...prev];
@@ -389,7 +437,13 @@ function InboxPageInner() {
       }
 
       if (event.eventType === 'UPDATE') {
-        if (knownConvIdsRef.current.has(conv.id)) {
+        const known = conversationsRef.current.find((c) => c.id === conv.id);
+        const newActivity =
+          !known ||
+          (conv.last_message_at ?? '') !== (known.last_message_at ?? '');
+        if (listPageRef.current > 0 && newActivity) {
+          noteActivityOffFirstPage(conv.id);
+        } else if (knownConvIdsRef.current.has(conv.id)) {
           // If this UPDATE is for the conv the user is currently viewing,
           // suppress the incoming unread_count — the user is reading it
           // RIGHT NOW, so any positive value would just flicker the badge
@@ -431,7 +485,12 @@ function InboxPageInner() {
         }
       }
     },
-    [activeConversation, hydrateConversation, canMarkRead]
+    [
+      activeConversation,
+      hydrateConversation,
+      canMarkRead,
+      noteActivityOffFirstPage,
+    ]
   );
 
   // Subscribe to realtime. The `isConnected` flag below feeds the
@@ -718,7 +777,10 @@ function InboxPageInner() {
             conversations={conversations}
             onConversationsLoaded={handleConversationsLoaded}
             resyncToken={resyncToken}
+            refreshToken={listRefreshToken}
             latestInbound={latestInbound}
+            onPageChange={handleListPageChange}
+            newOnFirstPage={firstPageActivity.length}
           />
         </div>
 

@@ -47,7 +47,11 @@ import { PhoneCountryWarning } from '@/components/phone-country-warning';
 import { formatScheduledAt } from '@/lib/broadcasts/schedule';
 import { BroadcastCostEstimate } from './cost-estimate';
 import { UNTAGGED } from '@/lib/contacts/tag-filter';
-import { SendSpeedWarning, useCurrentSendSpeed } from './speed-warning';
+import {
+  SendSpeedWarning,
+  useBroadcastSpeedSettings,
+} from './speed-warning';
+import { parseSpeed, SendSpeedField } from './send-speed';
 
 interface Step4Props {
   name: string;
@@ -57,6 +61,9 @@ interface Step4Props {
   variables: Record<string, VariableMapping>;
   headerMediaUrl: string;
   headerMediaId: string;
+  /** Messages per second, as typed. Starts from the workspace speed. */
+  sendSpeed: string;
+  onSendSpeedChange: (value: string) => void;
   onSend: () => void;
   /** Saves the broadcast to go out at `iso` instead of sending now. */
   onSchedule: (iso: string) => void;
@@ -79,6 +86,8 @@ export function Step4ScheduleSend({
   variables,
   headerMediaUrl,
   headerMediaId,
+  sendSpeed,
+  onSendSpeedChange,
   onSend,
   onSchedule,
   onSaveDraft,
@@ -91,10 +100,20 @@ export function Step4ScheduleSend({
   counts,
 }: Step4Props) {
   const t = useTranslations('Broadcasts.wizard');
+  const tSpeed = useTranslations('BroadcastSpeed');
   const [showConfirm, setShowConfirm] = useState(false);
-  // Re-read whenever the confirmation opens or the page comes back into
-  // view, so a speed changed in Settings in another tab shows here.
-  const sendSpeed = useCurrentSendSpeed(showConfirm);
+  const speedSettings = useBroadcastSpeedSettings(true);
+  // The workspace speed is where each new broadcast starts.
+  useEffect(() => {
+    if (speedSettings && sendSpeed === '') {
+      onSendSpeedChange(
+        String(Math.min(speedSettings.sendMps, speedSettings.maxMps))
+      );
+    }
+  }, [speedSettings, sendSpeed, onSendSpeedChange]);
+  const speed = speedSettings
+    ? parseSpeed(sendSpeed, speedSettings.maxMps)
+    : null;
   const [showSchedule, setShowSchedule] = useState(false);
   const [pendingSchedule, setPendingSchedule] = useState<string | null>(null);
   const [formatted, setFormatted] = useState(true);
@@ -190,6 +209,11 @@ export function Step4ScheduleSend({
   const audienceBlock = (
     <div className="space-y-1.5">
       <p className="text-foreground">{audienceLabel}</p>
+      {audience.type === 'all' && audience.listedAt && (
+        <p className="text-muted-foreground text-xs">
+          {t('selectAudience.listedAt', { time: new Date(audience.listedAt) })}
+        </p>
+      )}
       {includeTags.length > 0 && <TagChips tags={includeTags} tone="include" />}
       {audience.tagIds?.includes(UNTAGGED) && (
         <p>{t('selectAudience.untagged')}</p>
@@ -301,6 +325,26 @@ export function Step4ScheduleSend({
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="border-border bg-card rounded-xl border p-5">
+            {speedSettings ? (
+              <SendSpeedField
+                value={sendSpeed}
+                onChange={onSendSpeedChange}
+                settings={speedSettings}
+                count={reach}
+                readOnly={isProcessing || locked}
+              />
+            ) : (
+              <div
+                role="status"
+                className="text-muted-foreground flex items-center gap-2 text-sm"
+              >
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+                {t('scheduleSend.speedLoading')}
+              </div>
+            )}
           </div>
 
           {/* Recipients */}
@@ -433,7 +477,8 @@ export function Step4ScheduleSend({
               isProcessing ||
               locked ||
               loadingReach ||
-              reach === 0
+              reach === 0 ||
+              speed === null
             }
             className="h-auto min-h-10 px-4 py-2 whitespace-normal"
           >
@@ -463,7 +508,8 @@ export function Step4ScheduleSend({
                     isProcessing ||
                     locked ||
                     loadingReach ||
-                    reach === 0
+                    reach === 0 ||
+                    speed === null
                   }
                   className="col-span-2 h-auto min-h-10 px-5 py-2 whitespace-normal sm:col-span-1"
                 />
@@ -521,6 +567,16 @@ export function Step4ScheduleSend({
                       {t('scheduleSend.recipientCount', { count: reach })}
                     </p>
                   </div>
+                  {speed !== null && (
+                    <div>
+                      <p className="text-muted-foreground text-xs">
+                        {tSpeed('fieldLabel')}
+                      </p>
+                      <p className="text-popover-foreground">
+                        {tSpeed('value', { speed })}
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -541,7 +597,7 @@ export function Step4ScheduleSend({
                   />
                 </div>
                 <SendSpeedWarning
-                  speed={sendSpeed}
+                  speed={speed}
                   count={reach}
                   fallback={t('scheduleSend.cannotUndo')}
                 />

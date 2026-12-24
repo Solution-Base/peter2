@@ -158,7 +158,8 @@
       "untagged": "Untagged",
       "loadError": "Could not load conversations. Please try again.",
       "refreshError": "Could not refresh conversations. The list may be out of date.",
-      "retry": "Try again"
+      "retry": "Try again",
+      "newOnFirstPage": "{count, plural, one {# chat} other {# chats}} with new messages on page 1"
     },
     "messageThread": {
       "backToConversations": "Back to conversations",
@@ -319,6 +320,14 @@
       "resumed": "AI resumed.",
       "updateError": "Couldn’t update the AI assistant.",
       "networkError": "Couldn’t reach the server."
+    },
+    "sharedContact": {
+      "save": "Save contact",
+      "copyNumber": "Copy number",
+      "copyNumberOf": "Copy {number}",
+      "copied": "Number copied",
+      "copyFailed": "Couldn't copy the number",
+      "notOnWhatsApp": "Not on WhatsApp"
     }
   },
   "Contacts": {
@@ -867,7 +876,18 @@
       "scheduleTitle": "Schedule broadcast",
       "scheduleDesc": "Pick when to send it.",
       "toastScheduled": "Broadcast scheduled for {time}",
-      "searchRecipients": "Search by name, phone, or contact tag…"
+      "searchRecipients": "Search by name, phone, or contact tag…",
+      "attemptsFilterLabel": "Filter by number of tries",
+      "attemptsFilter": {
+        "1": "Tried once",
+        "2": "Tried twice",
+        "3": "Tried 3 times",
+        "all": "Any tries",
+        "4plus": "Tried 4+ times"
+      },
+      "excludedHeader": "{count, plural, one {# contact} other {# contacts}} left out by the exclude tags",
+      "excludedFilter": "Excluded ({count, number})",
+      "excludedNotRecorded": "Excluded (not recorded for this broadcast)"
     },
     "new": {
       "title": "New Broadcast",
@@ -939,7 +959,8 @@
         "noMatch": "No contacts match this audience. Change the selection to continue.",
         "estimateFailed": "Couldn't calculate the audience. Try changing the selection.",
         "untagged": "Untagged",
-        "excludedCount": "{count} recipients excluded"
+        "excludedCount": "{count} recipients excluded",
+        "listedAt": "Contacts as of {time, date, medium} {time, time, short}. Contacts added later aren't included."
       },
       "personalize": {
         "buttonVariable": "Button {number}: {name}",
@@ -1041,7 +1062,8 @@
           "starting": "Starting to send…"
         },
         "savingCounts": "{done} of {total} saved · {remaining} remaining",
-        "previewUnavailable": "The message preview could not be loaded. Close this dialog and try again."
+        "previewUnavailable": "The message preview could not be loaded. Close this dialog and try again.",
+        "speedLoading": "Loading send speed…"
       },
       "contactList": {
         "title": "Recipients",
@@ -1068,6 +1090,38 @@
       "startingSoon": "Scheduled time reached — waiting to start",
       "sendingDuration": "Sending duration",
       "sentDuration": "Sent duration"
+    },
+    "retry": {
+      "title": "Retry {count, plural, one {# failed recipient} other {# failed recipients}}?",
+      "titleOne": "Retry {name}?",
+      "titleOneUnknown": "Retry this recipient?",
+      "description": "They get the same message again. Recipients that already got it are left alone.",
+      "whyFailed": "Why they failed",
+      "otherReasons": "Other reasons",
+      "tries": "Tried before: once {once, number} · twice {twice, number} · 3 or more times {more, number}",
+      "changed": "{count, plural, one {# number has} other {# numbers have}} changed since the last try. The message goes to the new number.",
+      "noContact": "{count, plural, one {# contact was} other {# contacts were}} deleted and can't be retried.",
+      "number": "Number",
+      "changedOne": "Last tried at {phone}. The message goes to the new number.",
+      "lastError": "Why it failed",
+      "unknownError": "Unknown error",
+      "triedSoFar": "Tried",
+      "times": "{count, plural, one {once} other {# times}}",
+      "message": "Message · {template}",
+      "confirm": "Retry {count, plural, one {# recipient} other {# recipients}}",
+      "confirmOne": "Retry this recipient"
+    },
+    "sender": {
+      "from": "From",
+      "pending": "Your display name “{name}” is still in review with Meta, so customers see your number instead.",
+      "notApproved": "Your display name “{name}” isn't approved by Meta, so customers see your number instead.",
+      "noName": "This number has no approved display name, so customers see your number."
+    },
+    "excluded": {
+      "contact": "Contact",
+      "numberThen": "Number when created",
+      "excludedBy": "Excluded by",
+      "nowNumber": "Now {phone}"
     }
   },
   "Automations": {
@@ -1925,7 +1979,7 @@
     },
     "security": {
       "title": "Login & security",
-      "description": "Change your password and sign out of your devices. These keep your account safe."
+      "description": "Change your password, see where you're signed in, and sign out of your devices. These keep your account safe."
     },
     "apiKeys": {
       "title": "API keys",
@@ -1979,7 +2033,8 @@
       "save": "Save broadcast speed",
       "saving": "Saving…",
       "saved": "Broadcast speed saved.",
-      "saveFailed": "Could not save the broadcast speed. Try again."
+      "saveFailed": "Could not save the broadcast speed. Try again.",
+      "startingSpeed": "Each new broadcast starts at this speed, and anyone who can send broadcasts can change it for that broadcast."
     },
     "deals": {
       "title": "Deals & currency",
@@ -2059,6 +2114,28 @@
       "reindex": "Reindex",
       "reindexTooltip": "Re-embed all documents (e.g. after adding an embeddings key)",
       "loading": "Loading…"
+    },
+    "loginHistory": {
+      "title": "Login history",
+      "description": "Every device that signed in to your account, newest first. Sessions that are still signed in are marked.",
+      "descriptionAdmin": "Every device that signed in, newest first. As an owner or admin you can also see each member's history.",
+      "person": "Whose history",
+      "you": "You",
+      "unnamed": "Unnamed member",
+      "refresh": "Refresh",
+      "loading": "Loading login history…",
+      "loadFailed": "Couldn't load the login history. Try Refresh.",
+      "empty": "No sign-ins recorded yet. Sign-ins are recorded from now on.",
+      "browserOn": "{browser} on {os}",
+      "unknownDevice": "Unknown device",
+      "thisDevice": "This device",
+      "signedIn": "Signed in",
+      "signedOut": "Signed out",
+      "ended": "Ended",
+      "signedInAt": "Signed in {time}",
+      "lastActive": "last active {time}",
+      "signedOutAt": "Signed out {time}",
+      "ip": "IP address {ip}"
     }
   },
   "LanguageToggle": {
@@ -2101,9 +2178,19 @@
     "title": "High speed: check each broadcast before you send it",
     "settingBody": "Sent messages can't be taken back. At {speed, number} per second, 1,000 contacts get a broadcast in about {duration}, and about {afterStop, number} more messages can still go out after you press Stop.",
     "sendBody": "At {speed, number} messages per second, {count, plural, one {this message goes} other {these # messages go}} out in about {duration}. Sent messages can't be taken back, and about {afterStop, number} more can still go out after you press Stop.",
-    "changeSpeed": "Change the speed in Settings",
-    "newTab": "(opens in a new tab)",
     "seconds": "{count, plural, one {# second} other {# seconds}}",
-    "minutes": "{count, plural, one {# minute} other {# minutes}}"
+    "minutes": "{count, plural, one {# minute} other {# minutes}}",
+    "fieldLabel": "Send speed",
+    "perSecond": "messages per second",
+    "value": "{speed, number} per second",
+    "durationFor": "About {duration} for {count, plural, one {# person} other {# people}}.",
+    "limit": "WhatsApp allows up to {max, number} per second for this number.",
+    "limitFallback": "WhatsApp’s limit is unavailable, so up to {max, number} per second.",
+    "tooHigh": "Choose {max} per second or less.",
+    "change": "Change",
+    "save": "Save speed",
+    "cancel": "Cancel",
+    "saveFailed": "Could not save the speed. Try again.",
+    "appliesSoon": "A send that is running switches to the new speed within a few seconds."
   }
 }

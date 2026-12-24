@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
+  closeStalledBroadcasts,
   createBroadcast,
   planBroadcastRetry,
   planBroadcastSend,
@@ -615,6 +616,10 @@ describe('planBroadcastRetry', () => {
     expect(claim!.values).toMatchObject({
       error_message: null,
       attempt_count: 2,
+      // A late status report for the previous try must not match the
+      // new one, or it could move the row off 'pending' before it sends.
+      whatsapp_message_id: null,
+      dispatch_started_at: null,
     });
   });
 
@@ -1740,11 +1745,78 @@ describe('deliverBroadcast', () => {
     }
   });
 
+  it.each([2, 10])(
+    'keeps %s per second when every WhatsApp send takes 3 seconds',
+    async (sendMps) => {
+      vi.useFakeTimers({ now: 10_000 });
+      try {
+        const at: number[] = [];
+        sendTemplateMessage.mockImplementation(async () => {
+          at.push(Date.now());
+          await new Promise((resolve) => setTimeout(resolve, 3_000));
+          return { messageId: 'wamid.x' };
+        });
+        const many = Array.from({ length: 40 }, (_, i) => ({
+          recipientRowId: `rec-${i}`,
+          attemptCount: 1,
+          phone: '14155550123',
+          params: [] as string[],
+        }));
+        const { db, writes } = makeDb({});
+        const result = deliverBroadcast(db, plan({ planned: many, sendMps }));
+        await vi.runAllTimersAsync();
+        await result;
+
+        // 40 sends at the set speed: the last one starts 39 gaps after
+        // the first, however slow each send is.
+        expect(at).toHaveLength(40);
+        expect(at[39] - at[0]).toBe((39 * 1000) / sendMps);
+        expect(
+          writes.filter(
+            (w) => w.table === 'broadcast_recipients' && w.values.status === 'sent'
+          )
+        ).toHaveLength(40);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('picks up a speed changed on the broadcast while it is sending', async () => {
+    vi.useFakeTimers({ now: 10_000 });
+    try {
+      const at: number[] = [];
+      sendTemplateMessage.mockImplementation(async () => {
+        at.push(Date.now());
+        return { messageId: 'wamid.x' };
+      });
+      const many = Array.from({ length: 20 }, (_, i) => ({
+        recipientRowId: `rec-${i}`,
+        attemptCount: 1,
+        phone: '14155550123',
+        params: [] as string[],
+      }));
+      // Saved as 10 per second after the send started at 2 per second.
+      const { db } = makeDb({
+        broadcasts: { rows: [{ status: 'sending', send_mps: 10, sent_count: 20 }] },
+      });
+      const result = deliverBroadcast(db, plan({ planned: many, sendMps: 2 }));
+      await vi.runAllTimersAsync();
+      await result;
+
+      const gaps = at.slice(1).map((time, i) => time - at[i]);
+      expect(gaps.slice(0, 4)).toEqual([500, 500, 500, 500]);
+      expect(gaps.slice(-5)).toEqual([100, 100, 100, 100, 100]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['STANDARD', false, null, 500],
     ['STANDARD', false, 4, 250],
     ['HIGH', true, 400, 50],
-    ['HIGH', false, 400, 3],
+    ['HIGH', false, 400, 2.5],
   ] as const)('paces %s sends (coexistence %s, workspace speed %s)', async (level, coexistence, sendMps, interval) => {
     vi.useFakeTimers({ now: 10_000 });
     try {
@@ -1760,7 +1832,9 @@ describe('deliverBroadcast', () => {
       }));
       await vi.runAllTimersAsync();
       await result;
-      expect(at).toEqual([10_000, 10_000 + interval, 10_000 + interval * 2, 10_000 + interval * 3]);
+      // Slots keep their fractional spacing, so 400 per second averages
+      // 2.5 ms rather than rounding every gap up to 3 ms.
+      expect(at).toEqual([0, 1, 2, 3].map((i) => Math.ceil(10_000 + interval * i)));
     } finally {
       vi.useRealTimers();
     }
@@ -1998,6 +2072,27 @@ describe('attempt numbers in the plans', () => {
     expect(plan.sendMps).toBe(35);
     expect(plan.planned.map((p) => p.attemptCount)).toEqual([1, 2]);
   });
+
+  it("a broadcast's own speed wins over the workspace speed", async () => {
+    const { db } = makeDb({
+      broadcasts: { rows: [sentBroadcast({ status: 'sending', send_mps: 12 })] },
+      broadcast_recipients: { rows: [pendingRow()] },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      accounts: { rows: [{ id: 'acc', broadcast_send_mps: 35 }] },
+      message_templates: { rows: [{ ...TEMPLATE_ROW, header_type: 'text' }] },
+    });
+
+    expect((await planBroadcastSend(db, 'acc', 'b-1')).sendMps).toBe(12);
+
+    const retryDb = makeDb({
+      broadcasts: { rows: [sentBroadcast({ send_mps: 7 })] },
+      broadcast_recipients: { rows: [failedRow()] },
+      whatsapp_config: { rows: [CONFIG_ROW] },
+      accounts: { rows: [{ id: 'acc', broadcast_send_mps: 35 }] },
+      message_templates: { rows: [{ ...TEMPLATE_NO_VARS, header_type: 'text' }] },
+    });
+    expect((await planBroadcastRetry(retryDb.db, 'acc', 'b-1')).sendMps).toBe(7);
+  });
 });
 
 describe('deliverBroadcast only sends rows that are still waiting for it', () => {
@@ -2050,27 +2145,14 @@ describe('deliverBroadcast only sends rows that are still waiting for it', () =>
     expect(sendTemplateMessage).toHaveBeenCalledTimes(2);
   });
 
-  it('ends at the first row a stop or a newer retry took, sending nothing more', async () => {
-    const { db, writes } = makeDb({
-      broadcasts: { rows: [{ status: 'sending', sent_count: 0 }] },
-      broadcast_recipients: {
-        onUpdate: (filters) => (claimed(filters) ? [] : [{ id: 'x' }]),
-      },
-    });
-
-    await deliverBroadcast(db, plan());
-
-    expect(sendTemplateMessage).not.toHaveBeenCalled();
-    expect(writes.filter((w) => w.values.status === 'sent')).toHaveLength(0);
-  });
-
-  it('keeps what it already sent, stops at the first lost row, and leaves the status to whoever took over', async () => {
+  it('skips a row that moved on and still sends the rest (a late status report must not stall the send)', async () => {
     const { db, writes } = makeDb({
       broadcasts: { rows: [{ status: 'sending', sent_count: 1 }] },
       broadcast_recipients: {
-        // rec-1 is still ours; rec-2 was taken.
+        // rec-1 was moved off pending (e.g. by a late status report for
+        // the previous try); rec-2 is still ours.
         onUpdate: (filters) =>
-          claimed(filters) && filters.some(([, v]) => v === 'rec-2')
+          claimed(filters) && filters.some(([, v]) => v === 'rec-1')
             ? []
             : [{ id: 'x' }],
       },
@@ -2080,10 +2162,72 @@ describe('deliverBroadcast only sends rows that are still waiting for it', () =>
 
     expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
     expect(sendTemplateMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ to: '14155550123' })
+      expect.objectContaining({ to: '14155550124' })
     );
-    // No terminal status: a stop already set it, or a newer send owns it.
+    // The run still closes the broadcast, so it can't sit on "Sending".
+    expect(
+      writes.filter((w) => w.table === 'broadcasts' && 'status' in w.values)
+    ).toHaveLength(1);
+  });
+
+  it('stops without setting a status once the broadcast was stopped', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    sendTemplateMessage.mockImplementation(async () => {
+      now += 3_000;
+      return { messageId: 'wamid.x' };
+    });
+    const { db, writes } = makeDb({
+      broadcasts: { rows: [{ status: 'failed', sent_count: 1 }] },
+    });
+
+    await deliverBroadcast(db, plan());
+
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
     expect(writes.filter((w) => w.table === 'broadcasts')).toHaveLength(0);
+    vi.restoreAllMocks();
+  });
+
+  it('records that a long send is still alive, so the cron does not close it', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    sendTemplateMessage.mockImplementation(async () => {
+      now += 31_000;
+      return { messageId: 'wamid.x' };
+    });
+    const { db, writes } = makeDb({
+      broadcasts: { rows: [{ status: 'sending', sent_count: 2 }] },
+    });
+
+    await deliverBroadcast(db, plan());
+
+    expect(writes).toContainEqual(
+      expect.objectContaining({
+        table: 'broadcasts',
+        values: { send_heartbeat_at: expect.any(String) },
+      })
+    );
+    vi.restoreAllMocks();
+  });
+
+  it('stops without setting a status once a newer run started', async () => {
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    sendTemplateMessage.mockImplementation(async () => {
+      now += 3_000;
+      return { messageId: 'wamid.x' };
+    });
+    const { db, writes } = makeDb({
+      broadcasts: {
+        rows: [{ status: 'sending', started_at: '2026-12-20T02:00:00Z', sent_count: 1 }],
+      },
+    });
+
+    await deliverBroadcast(db, plan({ runStartedAt: '2026-12-20T01:00:00Z' }));
+
+    expect(sendTemplateMessage).toHaveBeenCalledTimes(1);
+    expect(writes.filter((w) => w.table === 'broadcasts')).toHaveLength(0);
+    vi.restoreAllMocks();
   });
 
   it('still sets the terminal status when nothing was taken from it', async () => {
@@ -2268,5 +2412,91 @@ describe('broadcast button parameter snapshots', () => {
     expect(
       writes.filter((write) => write.values.status === 'pending')
     ).toHaveLength(0);
+  });
+});
+
+describe('closeStalledBroadcasts', () => {
+  const NOW = Date.parse('2026-12-20T10:00:00Z');
+
+  function stalledDb(opts: { stalled: Record<string, unknown>[]; claimWins?: boolean }) {
+    const calls: { table: string; op: string; values?: Record<string, unknown>; filters: unknown[][] }[] = [];
+    const db = {
+      from: (table: string) => {
+        const call: (typeof calls)[number] = { table, op: 'select', filters: [] };
+        calls.push(call);
+        const chain: Record<string, unknown> = {};
+        const record = (name: string) => (...args: unknown[]) => {
+          call.filters.push([name, ...args]);
+          return chain;
+        };
+        Object.assign(chain, {
+          select: (cols?: string) => {
+            call.filters.push(['select', cols]);
+            return chain;
+          },
+          update: (values: Record<string, unknown>) => {
+            call.op = 'update';
+            call.values = values;
+            return chain;
+          },
+          eq: record('eq'),
+          lt: record('lt'),
+          or: record('or'),
+          not: record('not'),
+          limit: record('limit'),
+          maybeSingle: () => Promise.resolve({ data: { sent_count: 4 }, error: null }),
+          then: (ok: (v: unknown) => unknown) => {
+            let result: unknown = { data: [], error: null };
+            if (table === 'broadcasts' && call.op === 'select') result = { data: opts.stalled, error: null };
+            if (table === 'broadcasts' && call.op === 'update' && 'send_heartbeat_at' in (call.values ?? {}))
+              result = { data: opts.claimWins === false ? [] : [{ id: 'b-1' }], error: null };
+            return Promise.resolve(result).then(ok);
+          },
+        });
+        return chain;
+      },
+    } as unknown as SupabaseClient;
+    return { db, calls };
+  }
+
+  it('finds sends silent for 5 minutes and closes them like a stop, with a resume message', async () => {
+    const { db, calls } = stalledDb({
+      stalled: [{ id: 'b-1', started_at: '2026-12-20T09:00:00Z' }],
+    });
+
+    expect(await closeStalledBroadcasts(db, NOW)).toBe(1);
+
+    const scan = calls[0];
+    const cutoff = '2026-12-20T09:55:00.000Z';
+    expect(scan.filters).toContainEqual(['eq', 'status', 'sending']);
+    expect(scan.filters).toContainEqual(['lt', 'started_at', cutoff]);
+    expect(scan.filters).toContainEqual([
+      'or',
+      `send_heartbeat_at.is.null,send_heartbeat_at.lt.${cutoff}`,
+    ]);
+    const failed = calls.find(
+      (c) => c.table === 'broadcast_recipients' && c.op === 'update'
+    );
+    expect(failed!.values).toMatchObject({
+      status: 'failed',
+      error_message: 'Interrupted — retry to resume',
+    });
+    expect(failed!.filters).toContainEqual(['eq', 'status', 'pending']);
+    const final = calls.find(
+      (c) => c.table === 'broadcasts' && c.op === 'update' && c.values && 'status' in c.values
+    );
+    expect(final!.values!.status).toBe('sent');
+    // Only the run that stalled is closed, not a newer one.
+    expect(final!.filters).toContainEqual(['eq', 'started_at', '2026-12-20T09:00:00Z']);
+  });
+
+  it('leaves a send alone when another run or a fresh heartbeat got there first', async () => {
+    const { db, calls } = stalledDb({
+      stalled: [{ id: 'b-1', started_at: '2026-12-20T09:00:00Z' }],
+      claimWins: false,
+    });
+
+    expect(await closeStalledBroadcasts(db, NOW)).toBe(0);
+    expect(calls.some((c) => c.table === 'broadcast_recipients')).toBe(false);
   });
 });

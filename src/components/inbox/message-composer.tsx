@@ -170,7 +170,6 @@ export function MessageComposer({
       /* Storage can be unavailable in private browsing. */
     }
   }, [text, draftKey, draftLoaded]);
-  const [sending, setSending] = useState(false);
   const [drafting, setDrafting] = useState(false);
   const [formatPosition, setFormatPosition] = useState({ left: 8, top: 8 });
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -230,7 +229,7 @@ export function MessageComposer({
   const readOnly = !canSend;
   // Media (like free-form text) is only allowed inside the 24h window.
   const inputsDisabled = readOnly || sessionExpired;
-  const attachmentDisabled = inputsDisabled || busy || sending;
+  const attachmentDisabled = inputsDisabled || busy;
   const voiceNote = draft?.kind === 'audio';
   const captioning = Boolean(draft) && !voiceNote;
   const trimmedText = text.trim();
@@ -274,33 +273,32 @@ export function MessageComposer({
     el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
   }, []);
 
-  async function handleSend() {
+  // Like WhatsApp: the box clears the moment Send is pressed and the
+  // message shows in the chat straight away. The thread queues the
+  // actual send, and a send that fails stays in the chat marked failed,
+  // so nothing is put back in the box and the next message can be typed
+  // at once.
+  function handleSend() {
     if (sendDisabled) return;
 
-    setSending(true);
-    try {
-      let sent;
-      if (draft) {
-        // The send handler owns the upload after this point.
-        draftRef.current = null;
-        setDraft(null);
-        sent = await onSendMedia({
-          kind: draft.kind,
-          mediaUrl: draft.mediaUrl,
-          path: draft.path,
-          caption: captioning ? trimmedText || undefined : undefined,
-          filename: draft.kind === 'document' ? draft.filename : undefined,
-          replyToId: replyTo?.id,
-        });
-      } else {
-        sent = await onSend(trimmedText, replyTo?.id);
-      }
-      if (sent && !voiceNote) {
-        setText((current) => (current === text ? '' : current));
-        requestAnimationFrame(adjustHeight);
-      }
-    } finally {
-      setSending(false);
+    if (draft) {
+      // The send handler owns the upload after this point.
+      draftRef.current = null;
+      setDraft(null);
+      void onSendMedia({
+        kind: draft.kind,
+        mediaUrl: draft.mediaUrl,
+        path: draft.path,
+        caption: captioning ? trimmedText || undefined : undefined,
+        filename: draft.kind === 'document' ? draft.filename : undefined,
+        replyToId: replyTo?.id,
+      });
+    } else {
+      void onSend(trimmedText, replyTo?.id);
+    }
+    if (!voiceNote) {
+      setText('');
+      requestAnimationFrame(adjustHeight);
     }
   }
 

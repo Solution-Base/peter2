@@ -27,6 +27,11 @@ import {
 } from '@/lib/whatsapp/broadcast-message';
 import { createLogger } from '@/lib/log';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import {
+  parseSharedContacts,
+  sharedContactsSummary,
+  type SharedContact,
+} from '@/lib/whatsapp/shared-contacts';
 
 const log = createLogger('webhook');
 
@@ -78,6 +83,10 @@ interface WhatsAppMessage {
     address?: string;
   };
   reaction?: { message_id: string; emoji: string };
+  /** Set on `type: 'contacts'`: the contact cards the customer shared. */
+  contacts?: unknown[];
+  /** Set on `type: 'button'`: a quick-reply button on one of our templates. */
+  button?: { payload?: string; text?: string };
   /**
    * Set when the customer taps a button or list row on an interactive
    * message we sent. `button_reply.id` / `list_reply.id` is whatever id
@@ -409,7 +418,7 @@ async function resolveConfigByPhoneNumberId(phoneNumberId: string): Promise<{
  * Map a WhatsApp message type onto the `messages.content_type` CHECK
  * constraint, which (widened in migration 010 to add 'interactive')
  * allows: text, image, document, audio, video, location, template,
- * interactive. Anything outside that list has to be folded onto the
+ * interactive and (migration 089) contacts. Anything outside that list has to be folded onto the
  * closest allowed value or the INSERT fails.
  */
 function toContentType(type: string): string {
@@ -422,6 +431,7 @@ function toContentType(type: string): string {
     'location',
     'template',
     'interactive',
+    'contacts',
   ]);
   if (ALLOWED_CONTENT_TYPES.has(type)) return type;
   if (type === 'sticker') return 'image'; // stickers are images
@@ -1046,7 +1056,7 @@ async function handleMessageEchoes(value: SmbMessageEchoValue) {
     );
     if (alreadyStored) continue;
 
-    const { contentText, mediaUrl } = await parseMessageContent(
+    const { contentText, mediaUrl, sharedContacts } = await parseMessageContent(
       echo,
       accessToken
     );
@@ -1064,6 +1074,7 @@ async function handleMessageEchoes(value: SmbMessageEchoValue) {
         content_type: toContentType(echo.type),
         content_text: contentText,
         media_url: mediaUrl,
+        shared_contacts: sharedContacts,
         message_id: echo.id,
         // Meta only echoes messages it accepted, so 'sent' is the
         // truthful floor. Delivery / read updates arrive separately on
@@ -1178,8 +1189,13 @@ async function processMessage(
   }
 
   // Parse message content based on type
-  const { contentText, mediaUrl, mediaType, interactiveReplyId } =
-    await parseMessageContent(message, accessToken);
+  const {
+    contentText,
+    mediaUrl,
+    mediaType,
+    interactiveReplyId,
+    sharedContacts,
+  } = await parseMessageContent(message, accessToken);
 
   // Resolve swipe-reply context if present. A missing parent is fine —
   // we just store NULL and the UI renders the message without a quote.
@@ -1236,6 +1252,8 @@ async function processMessage(
       // the column; null for every other content_type so existing inserts
       // behave identically.
       interactive_reply_id: interactiveReplyId,
+      // Only set for content_type='contacts' (migration 089).
+      shared_contacts: sharedContacts,
     });
 
   if (msgError) {
@@ -1419,6 +1437,8 @@ async function parseMessageContent(
    * tap with the right affordance. Null for everything else.
    */
   interactiveReplyId: string | null;
+  /** The cards of a shared-contact message; null for everything else. */
+  sharedContacts: SharedContact[] | null;
 }> {
   // getMediaUrl signature is (mediaId, accessToken) — earlier code had
   // the args swapped, so every verification hit an invalid Meta URL and
@@ -1444,6 +1464,7 @@ async function parseMessageContent(
     mediaUrl: null,
     mediaType: null,
     interactiveReplyId: null,
+    sharedContacts: null,
   };
 
   switch (message.type) {
@@ -1542,6 +1563,24 @@ async function parseMessageContent(
       }
       return { ...empty, contentText: '[Interactive reply]' };
     }
+
+    case 'contacts': {
+      const cards = parseSharedContacts(message.contacts);
+      return {
+        ...empty,
+        contentText: sharedContactsSummary(cards),
+        sharedContacts: cards,
+      };
+    }
+
+    case 'button':
+      // The customer tapped a quick-reply button on a template we sent.
+      // Stored as the text of the button, so it reads in the chat and
+      // keyword automations and flows see it like a typed reply.
+      return {
+        ...empty,
+        contentText: message.button?.text || message.button?.payload || null,
+      };
 
     default:
       return {

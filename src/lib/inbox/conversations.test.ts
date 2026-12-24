@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { matchesContactFilters, normalizeConversation } from './conversations';
+import {
+  compareConversations,
+  matchesContactFilters,
+  normalizeConversation,
+} from './conversations';
 import type { Conversation } from '@/types';
 import { UNTAGGED } from '@/lib/contacts/tag-filter';
 
@@ -153,5 +157,22 @@ describe('normalizeConversation', () => {
     };
     // A contactless row passes through untouched (consumers use `?.`).
     expect(normalizeConversation(raw).contact).toBeNull();
+  });
+});
+
+describe('compareConversations', () => {
+  it('orders by newest message like WhatsApp, without pulling unread chats up', () => {
+    const rows = [
+      { id: 'read-new', last_message_at: '2026-12-20T10:00:00Z', unread_count: 0 },
+      { id: 'unread-old', last_message_at: '2026-12-20T08:00:00Z', unread_count: 4 },
+      { id: 'empty', last_message_at: undefined, unread_count: 0 },
+      { id: 'unread-newest', last_message_at: '2026-12-20T11:00:00Z', unread_count: 1 },
+    ];
+    expect([...rows].sort(compareConversations).map((r) => r.id)).toEqual([
+      'unread-newest',
+      'read-new',
+      'unread-old',
+      'empty',
+    ]);
   });
 });

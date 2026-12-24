@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { resolveAudience } from './audience';
+import { listAllContacts, resolveAudience } from './audience';
 import { UNTAGGED } from '@/lib/contacts/tag-filter';
 import { toMetaPhone } from '@/lib/whatsapp/phone-utils';
 
@@ -119,4 +119,28 @@ it('excludes existing and new untagged CSV numbers before saving contacts', asyn
       contacts: [{ phone: '+628333333333' }, { phone: '+628444444444' }],
     },
   });
+});
+it('keeps All contacts to the list taken when it was picked', async () => {
+  // 'c' was added after the list was taken; it must not join.
+  expect(
+    await resolveAudience(database(), {
+      type: 'all',
+      allContactIds: ['a', 'b'],
+      excludeTagIds: ['exclude'],
+    })
+  ).toEqual({
+    kind: 'ids',
+    ids: ['b'],
+    excludedCount: 1,
+    excluded: { kind: 'ids', ids: ['a'] },
+  });
+  expect(
+    await resolveAudience(database(), { type: 'all', allContactIds: ['a', 'b'] })
+  ).toMatchObject({ kind: 'ids', ids: ['a', 'b'], excludedCount: 0 });
+});
+it('lists every contact with the time it was taken', async () => {
+  const before = Date.now();
+  const { ids, listedAt } = await listAllContacts(database());
+  expect(ids).toEqual(['a', 'b', 'c']);
+  expect(Date.parse(listedAt)).toBeGreaterThanOrEqual(before);
 });

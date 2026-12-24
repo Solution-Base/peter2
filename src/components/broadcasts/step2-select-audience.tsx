@@ -9,10 +9,11 @@ import { UNTAGGED } from '@/lib/contacts/tag-filter';
 import { createClient } from '@/lib/supabase/client';
 import { CustomField, Tag } from '@/types';
 import { useAudience } from '@/hooks/use-audience';
-import type {
-  AudienceConfig,
-  CustomFieldFilter,
-  CustomFieldOperator,
+import {
+  listAllContacts,
+  type AudienceConfig,
+  type CustomFieldFilter,
+  type CustomFieldOperator,
 } from '@/lib/broadcasts/audience';
 import { Button } from '@/components/ui/button';
 import { TagMultiSelect } from '@/components/ui/tag-multi-select';
@@ -114,6 +115,34 @@ export function Step2SelectAudience({
     loading: loadingCount,
     failed: estimateFailed,
   } = useAudience(audience);
+
+  // "All contacts" is the list as it was when picked: contacts added while
+  // the wizard is open (a new chat, an import) don't join the broadcast.
+  const latestAudience = useRef(audience);
+  const latestOnUpdate = useRef(onUpdate);
+  useEffect(() => {
+    latestAudience.current = audience;
+    latestOnUpdate.current = onUpdate;
+  });
+  const needsList = audience.type === 'all' && !audience.allContactIds;
+  const [listFailed, setListFailed] = useState(false);
+  useEffect(() => {
+    if (!needsList) return;
+    let cancelled = false;
+    listAllContacts(createClient())
+      .then(({ ids, listedAt }) => {
+        const current = latestAudience.current;
+        if (cancelled || current.type !== 'all') return;
+        setListFailed(false);
+        latestOnUpdate.current({ ...current, allContactIds: ids, listedAt });
+      })
+      .catch(() => {
+        if (!cancelled) setListFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsList]);
   // Infinity until the server answers — matches
   // use-broadcast-sending.ts's fallback, so a still-loading or failed
   // lookup never shows a false warning. Same route as the send-time
@@ -210,7 +239,7 @@ export function Step2SelectAudience({
 
   // The estimate is the source of truth: it already covers partially
   // configured audiences (null) and exclusions that empty the list (0).
-  const isValid = !loadingCount && (estimatedCount ?? 0) > 0;
+  const isValid = !needsList && !loadingCount && (estimatedCount ?? 0) > 0;
   useEffect(() => {
     onValidationChange?.(isValid);
   }, [audience, isValid, onValidationChange]);
@@ -259,6 +288,9 @@ export function Step2SelectAudience({
                           option.type === 'csv'
                             ? audience.csvContacts
                             : undefined,
+                        // Picking All contacts again lists them afresh.
+                        allContactIds: undefined,
+                        listedAt: undefined,
                       })
                     }
                     className={`focus-visible:ring-ring flex scroll-mb-48 items-start gap-3 rounded-xl border p-4 text-left transition-colors outline-none focus-visible:ring-2 ${
@@ -481,14 +513,34 @@ export function Step2SelectAudience({
                 {t('selectAudience.calculating')}
               </span>
             </div>
-          ) : estimatedCount !== null ? (
+          ) : estimatedCount !== null && !needsList ? (
+            <div>
+              <div className="flex items-center gap-2">
+                <Users className="text-primary h-4 w-4" />
+                <span className="text-foreground text-sm">
+                  {estimatedCount.toLocaleString()}
+                </span>
+                <span className="text-muted-foreground text-xs">
+                  {t('selectAudience.estimatedRecipients')}
+                </span>
+              </div>
+              {audience.type === 'all' && audience.listedAt && (
+                <p className="text-muted-foreground mt-1 text-xs">
+                  {t('selectAudience.listedAt', {
+                    time: new Date(audience.listedAt),
+                  })}
+                </p>
+              )}
+            </div>
+          ) : listFailed ? (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-300">
+              {t('selectAudience.estimateFailed')}
+            </p>
+          ) : needsList ? (
             <div className="flex items-center gap-2">
-              <Users className="text-primary h-4 w-4" />
-              <span className="text-foreground text-sm">
-                {estimatedCount.toLocaleString()}
-              </span>
+              <Loader2 className="text-primary h-4 w-4 animate-spin" />
               <span className="text-muted-foreground text-xs">
-                {t('selectAudience.estimatedRecipients')}
+                {t('selectAudience.calculating')}
               </span>
             </div>
           ) : (

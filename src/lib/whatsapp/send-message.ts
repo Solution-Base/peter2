@@ -65,11 +65,19 @@ export const VALID_MESSAGE_TYPES = [
 export class SendMessageError extends Error {
   readonly code: string;
   readonly status: number;
-  constructor(code: string, message: string, status: number) {
+  /** Set when a send that failed was still saved to the chat as failed. */
+  readonly keptMessageId?: string;
+  constructor(
+    code: string,
+    message: string,
+    status: number,
+    keptMessageId?: string
+  ) {
     super(message);
     this.name = 'SendMessageError';
     this.code = code;
     this.status = status;
+    this.keptMessageId = keptMessageId;
   }
 }
 
@@ -88,6 +96,11 @@ export interface SendMessageParams {
   /** Structured payload for `messageType === 'interactive'`. */
   interactivePayload?: InteractiveMessagePayload | null;
   replyToMessageId?: string | null;
+  /**
+   * Keep a message WhatsApp refused in the chat, marked failed, like the
+   * WhatsApp app does (the inbox). Other callers just get the error.
+   */
+  keepFailed?: boolean;
 }
 
 export interface SendMessageResult {
@@ -206,6 +219,7 @@ export async function sendMessageToConversation(
     templateMessageParams,
     interactivePayload,
     replyToMessageId,
+    keepFailed = false,
   } = params;
 
   if (!conversationId) {
@@ -436,7 +450,59 @@ export async function sendMessageToConversation(
     const message =
       err instanceof Error ? err.message : 'Unknown Meta API error';
     console.error('[send-message] Meta send failed for all variants:', message);
-    throw new SendMessageError('meta_error', `Meta API error: ${message}`, 502);
+    let keptMessageId: string | undefined;
+    if (keepFailed) {
+      // Keep the message in the chat, marked failed, the way WhatsApp
+      // does. It has no wamid because nothing reached the customer. Best
+      // effort: the error below is what the caller acts on either way.
+      const { data: kept, error: keptError } = await db
+        .from('messages')
+        .insert({
+          conversation_id: conversationId,
+          sender_type: 'agent',
+          content_type: messageType,
+          content_text:
+            (messageType === 'interactive' ? interactivePayload?.body : null) ??
+            contentText ??
+            null,
+          media_url: mediaUrl || null,
+          media_filename: filename || null,
+          template_name: templateName || null,
+          interactive_payload:
+            messageType === 'interactive' ? interactivePayload : null,
+          status: 'failed',
+          reply_to_message_id: replyToMessageId || null,
+        })
+        .select('id')
+        .single();
+      if (keptError || !kept) {
+        console.error(
+          '[send-message] could not keep the failed message:',
+          keptError?.message
+        );
+      } else {
+        keptMessageId = kept.id as string;
+        // The chat list shows it as the latest message too.
+        const now = new Date().toISOString();
+        await db
+          .from('conversations')
+          .update({
+            last_message_text:
+              messageType === 'interactive' && interactivePayload
+                ? interactivePayloadPreviewText(interactivePayload)
+                : contentText || `[${messageType}]`,
+            last_message_at: now,
+            updated_at: now,
+          })
+          .eq('id', conversationId);
+      }
+    }
+    throw new SendMessageError(
+      'meta_error',
+      `Meta API error: ${message}`,
+      502,
+      keptMessageId
+    );
   }
 
   if (workingPhone !== sanitizedPhone) {

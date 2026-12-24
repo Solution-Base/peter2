@@ -158,7 +158,8 @@
       "untagged": "Tanpa tag",
       "loadError": "Percakapan tidak dapat dimuat. Silakan coba lagi.",
       "refreshError": "Percakapan tidak dapat diperbarui. Daftar mungkin belum terkini.",
-      "retry": "Coba lagi"
+      "retry": "Coba lagi",
+      "newOnFirstPage": "{count, plural, other {# obrolan}} dengan pesan baru di halaman 1"
     },
     "messageThread": {
       "backToConversations": "Kembali ke percakapan",
@@ -319,6 +320,14 @@
       "resumed": "AI dilanjutkan.",
       "updateError": "Tidak dapat memperbarui asisten AI.",
       "networkError": "Tidak dapat menghubungi server."
+    },
+    "sharedContact": {
+      "save": "Simpan kontak",
+      "copyNumber": "Salin nomor",
+      "copyNumberOf": "Salin {number}",
+      "copied": "Nomor disalin",
+      "copyFailed": "Nomor tidak dapat disalin",
+      "notOnWhatsApp": "Tidak ada di WhatsApp"
     }
   },
   "Contacts": {
@@ -867,7 +876,18 @@
       "scheduleTitle": "Jadwalkan blast",
       "scheduleDesc": "Pilih kapan blast dikirim.",
       "toastScheduled": "Blast dijadwalkan pada {time}",
-      "searchRecipients": "Cari nama, telepon, atau tag kontak…"
+      "searchRecipients": "Cari nama, telepon, atau tag kontak…",
+      "attemptsFilterLabel": "Saring menurut jumlah percobaan",
+      "attemptsFilter": {
+        "1": "Dicoba 1 kali",
+        "2": "Dicoba 2 kali",
+        "3": "Dicoba 3 kali",
+        "all": "Semua percobaan",
+        "4plus": "Dicoba 4+ kali"
+      },
+      "excludedHeader": "{count, plural, other {# kontak}} tidak dikirimi karena tag pengecualian",
+      "excludedFilter": "Dikecualikan ({count, number})",
+      "excludedNotRecorded": "Dikecualikan (tidak tercatat untuk siaran ini)"
     },
     "new": {
       "title": "Blast Baru",
@@ -939,7 +959,8 @@
         "noMatch": "Tidak ada kontak yang cocok dengan audiens ini. Ubah pilihan untuk melanjutkan.",
         "estimateFailed": "Gagal menghitung audiens. Coba ubah pilihan.",
         "untagged": "Tanpa tag",
-        "excludedCount": "{count} penerima dikecualikan"
+        "excludedCount": "{count} penerima dikecualikan",
+        "listedAt": "Kontak per {time, date, medium} {time, time, short}. Kontak yang ditambahkan setelahnya tidak ikut."
       },
       "personalize": {
         "buttonVariable": "Tombol {number}: {name}",
@@ -1041,7 +1062,8 @@
           "starting": "Memulai pengiriman…"
         },
         "savingCounts": "{done} dari {total} tersimpan · {remaining} tersisa",
-        "previewUnavailable": "Pratinjau pesan tidak dapat dimuat. Tutup dialog ini dan coba lagi."
+        "previewUnavailable": "Pratinjau pesan tidak dapat dimuat. Tutup dialog ini dan coba lagi.",
+        "speedLoading": "Memuat kecepatan kirim…"
       },
       "contactList": {
         "title": "Penerima",
@@ -1068,6 +1090,38 @@
       "startingSoon": "Waktu terjadwal tercapai — menunggu dimulai",
       "sendingDuration": "Durasi pengiriman berjalan",
       "sentDuration": "Durasi pengiriman"
+    },
+    "retry": {
+      "title": "Coba lagi {count, plural, other {# penerima yang gagal}}?",
+      "titleOne": "Coba lagi {name}?",
+      "titleOneUnknown": "Coba lagi penerima ini?",
+      "description": "Mereka akan menerima pesan yang sama lagi. Penerima yang sudah menerimanya tidak dikirimi lagi.",
+      "whyFailed": "Alasan gagal",
+      "otherReasons": "Alasan lain",
+      "tries": "Sudah dicoba: 1 kali {once, number} · 2 kali {twice, number} · 3 kali atau lebih {more, number}",
+      "changed": "{count, plural, other {# nomor}} berubah sejak percobaan terakhir. Pesan dikirim ke nomor yang baru.",
+      "noContact": "{count, plural, other {# kontak}} sudah dihapus dan tidak dapat dicoba lagi.",
+      "number": "Nomor",
+      "changedOne": "Terakhir dicoba ke {phone}. Pesan dikirim ke nomor yang baru.",
+      "lastError": "Alasan gagal",
+      "unknownError": "Galat tidak diketahui",
+      "triedSoFar": "Dicoba",
+      "times": "{count, plural, other {# kali}}",
+      "message": "Pesan · {template}",
+      "confirm": "Coba lagi {count, plural, other {# penerima}}",
+      "confirmOne": "Coba lagi penerima ini"
+    },
+    "sender": {
+      "from": "Dari",
+      "pending": "Nama tampilan “{name}” masih ditinjau Meta, jadi pelanggan melihat nomor Anda.",
+      "notApproved": "Nama tampilan “{name}” tidak disetujui Meta, jadi pelanggan melihat nomor Anda.",
+      "noName": "Nomor ini belum punya nama tampilan yang disetujui, jadi pelanggan melihat nomor Anda."
+    },
+    "excluded": {
+      "contact": "Kontak",
+      "numberThen": "Nomor saat dibuat",
+      "excludedBy": "Dikecualikan oleh",
+      "nowNumber": "Sekarang {phone}"
     }
   },
   "Automations": {
@@ -1925,7 +1979,7 @@
     },
     "security": {
       "title": "Login & keamanan",
-      "description": "Ganti kata sandi Anda dan keluar dari perangkat Anda. Ini menjaga keamanan akun Anda."
+      "description": "Ubah kata sandi, lihat di mana Anda masuk, dan keluar dari perangkat Anda. Ini menjaga akun Anda tetap aman."
     },
     "apiKeys": {
       "title": "Kunci API",
@@ -1979,7 +2033,8 @@
       "save": "Simpan kecepatan siaran",
       "saving": "Menyimpan…",
       "saved": "Kecepatan siaran disimpan.",
-      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi."
+      "saveFailed": "Kecepatan siaran tidak dapat disimpan. Coba lagi.",
+      "startingSpeed": "Setiap siaran baru dimulai dengan kecepatan ini, dan siapa pun yang dapat mengirim siaran dapat mengubahnya untuk siaran tersebut."
     },
     "deals": {
       "title": "Deal & mata uang",
@@ -2059,6 +2114,28 @@
       "reindex": "Indeks ulang",
       "reindexTooltip": "Meng-embed ulang semua dokumen (mis. setelah menambahkan kunci embeddings)",
       "loading": "Memuat…"
+    },
+    "loginHistory": {
+      "title": "Riwayat login",
+      "description": "Setiap perangkat yang masuk ke akun Anda, dari yang terbaru. Sesi yang masih masuk ditandai.",
+      "descriptionAdmin": "Setiap perangkat yang masuk, dari yang terbaru. Sebagai pemilik atau admin, Anda juga dapat melihat riwayat setiap anggota.",
+      "person": "Riwayat siapa",
+      "you": "Anda",
+      "unnamed": "Anggota tanpa nama",
+      "refresh": "Muat ulang",
+      "loading": "Memuat riwayat login…",
+      "loadFailed": "Riwayat login tidak dapat dimuat. Coba Muat ulang.",
+      "empty": "Belum ada login yang tercatat. Login dicatat mulai sekarang.",
+      "browserOn": "{browser} di {os}",
+      "unknownDevice": "Perangkat tidak dikenal",
+      "thisDevice": "Perangkat ini",
+      "signedIn": "Masih masuk",
+      "signedOut": "Sudah keluar",
+      "ended": "Berakhir",
+      "signedInAt": "Masuk {time}",
+      "lastActive": "terakhir aktif {time}",
+      "signedOutAt": "Keluar {time}",
+      "ip": "Alamat IP {ip}"
     }
   },
   "LanguageToggle": {
@@ -2101,9 +2178,19 @@
     "title": "Kecepatan tinggi: periksa setiap siaran sebelum dikirim",
     "settingBody": "Pesan yang sudah terkirim tidak dapat ditarik kembali. Dengan {speed, number} pesan per detik, siaran ke 1.000 kontak selesai dalam sekitar {duration}, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
     "sendBody": "Dengan {speed, number} pesan per detik, {count, plural, other {# pesan ini}} terkirim dalam sekitar {duration}. Pesan yang sudah terkirim tidak dapat ditarik kembali, dan sekitar {afterStop, number} pesan lagi masih bisa terkirim setelah Anda menekan Hentikan.",
-    "changeSpeed": "Ubah kecepatan di Pengaturan",
-    "newTab": "(terbuka di tab baru)",
     "seconds": "{count, plural, other {# detik}}",
-    "minutes": "{count, plural, other {# menit}}"
+    "minutes": "{count, plural, other {# menit}}",
+    "fieldLabel": "Kecepatan kirim",
+    "perSecond": "pesan per detik",
+    "value": "{speed, number} per detik",
+    "durationFor": "Sekitar {duration} untuk {count, plural, other {# orang}}.",
+    "limit": "WhatsApp mengizinkan hingga {max, number} per detik untuk nomor ini.",
+    "limitFallback": "Batas WhatsApp tidak tersedia, jadi hingga {max, number} per detik.",
+    "tooHigh": "Pilih {max} per detik atau kurang.",
+    "change": "Ubah",
+    "save": "Simpan kecepatan",
+    "cancel": "Batal",
+    "saveFailed": "Kecepatan tidak dapat disimpan. Coba lagi.",
+    "appliesSoon": "Pengiriman yang sedang berjalan beralih ke kecepatan baru dalam beberapa detik."
   }
 }

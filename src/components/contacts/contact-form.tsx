@@ -43,6 +43,9 @@ interface ContactFormProps {
   /** Open an existing contact's detail view — used by the duplicate
    *  notice to jump to the contact that already owns this number. */
   onViewExisting?: (contactId: string) => void;
+  /** Starting values for a new contact, such as a card shared in a chat.
+   *  Keep the object stable (memoize it) so open edits aren't reset. */
+  initial?: Partial<Pick<Contact, 'name' | 'phone' | 'email' | 'company'>>;
 }
 
 export function ContactForm({
@@ -52,6 +55,7 @@ export function ContactForm({
   contactTags = [],
   onSaved,
   onViewExisting,
+  initial,
 }: ContactFormProps) {
   const t = useTranslations('Contacts.form');
   const supabase = createClient();
@@ -113,15 +117,15 @@ export function ContactForm({
   useEffect(() => {
     if (open) {
       duplicateRequest.current++;
-      setName(contact?.name ?? '');
-      setPhone(contact?.phone ?? '');
-      setEmail(contact?.email ?? '');
-      setCompany(contact?.company ?? '');
+      setName(contact?.name ?? initial?.name ?? '');
+      setPhone(contact?.phone ?? initial?.phone ?? '');
+      setEmail(contact?.email ?? initial?.email ?? '');
+      setCompany(contact?.company ?? initial?.company ?? '');
       setSelectedTagIds(contactTags.map((ct) => ct.tag_id));
       setDupMatch(null);
       fetchTags();
     }
-  }, [open, contact]);
+  }, [open, contact, initial]);
 
   // Look up an existing contact with this number (new contacts only).
   // Runs on blur so we don't query on every keystroke.

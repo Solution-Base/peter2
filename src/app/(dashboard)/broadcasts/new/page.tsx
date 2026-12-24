@@ -65,12 +65,15 @@ export default function NewBroadcastPage() {
     };
     csvContacts?: CsvAudienceContact[];
     excludeTagIds?: string[];
+    allContactIds?: string[];
+    listedAt?: string;
   }>({ type: 'tags' });
   const [variables, setVariables] = useState<
     Record<string, { type: 'static' | 'field' | 'custom_field'; value: string }>
   >({});
   const [headerMedia, setHeaderMedia] = useState<HeaderMedia>(NO_HEADER_MEDIA);
   const [name, setName] = useState('');
+  const [sendSpeed, setSendSpeed] = useState('');
 
   // Anything chosen so far would be lost by leaving; ask first.
   const { release, confirmLeave } = useLeaveGuard(
@@ -125,10 +128,12 @@ export default function NewBroadcastPage() {
           customField: audience.customField,
           csvContacts: audience.csvContacts,
           excludeTagIds: audience.excludeTagIds,
+          allContactIds: audience.allContactIds,
         },
         variables,
         headerMediaUrl: headerMedia.url,
         headerMediaId: headerMedia.mediaId,
+        sendMps: Number(sendSpeed),
         scheduledAt,
       });
       await release();
@@ -328,6 +333,8 @@ export default function NewBroadcastPage() {
               variables={variables}
               headerMediaUrl={headerMedia.url}
               headerMediaId={headerMedia.mediaId}
+              sendSpeed={sendSpeed}
+              onSendSpeedChange={setSendSpeed}
               onSend={() => handleSend()}
               onSchedule={handleSend}
               onSaveDraft={handleSaveDraft}

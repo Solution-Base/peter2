@@ -27,6 +27,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import {
@@ -47,6 +48,7 @@ import {
   AlertTriangle,
   ImageIcon,
   Square,
+  UserX,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getBroadcastStatus, getRecipientStatus } from '@/lib/broadcast-status';
@@ -55,7 +57,11 @@ import { TagChips } from '@/components/broadcasts/tag-chips';
 import { BroadcastRecipientList } from '@/components/broadcasts/recipient-list';
 import { UnsentBanner } from '@/components/broadcasts/unsent-banner';
 import { fetchBroadcastRecipients } from '@/lib/broadcasts/recipients';
-import { SendConfirmationDialog } from '@/components/broadcasts/send-confirmation-dialog';
+import { RetryConfirmationDialog } from '@/components/broadcasts/retry-confirmation-dialog';
+import {
+  BroadcastExcludedList,
+  type BroadcastExclusion,
+} from '@/components/broadcasts/excluded-list';
 import {
   Tooltip,
   TooltipContent,
@@ -66,6 +72,8 @@ import { SearchInput } from '@/components/ui/search-input';
 import { ListPagination, useListPage } from '@/components/ui/list-pagination';
 import { broadcastRunProgress } from '@/lib/broadcasts/run-progress';
 import { BroadcastDuration } from '@/components/broadcasts/broadcast-timing';
+import { BroadcastSpeedControl } from '@/components/broadcasts/send-speed';
+import { useBroadcastSpeedSettings } from '@/components/broadcasts/speed-warning';
 import { fetchAllRows } from '@/lib/supabase/batching';
 import { cn } from '@/lib/utils';
 
@@ -175,6 +183,21 @@ const RECIPIENT_STATUSES: readonly RecipientStatus[] = [
   'failed',
 ];
 
+/** How many times a recipient was tried: any, exactly 1–3, or 4 or more. */
+const ATTEMPT_FILTERS = ['all', '1', '2', '3', '4plus'] as const;
+type AttemptFilter = (typeof ATTEMPT_FILTERS)[number];
+
+function attemptBounds(filter: AttemptFilter) {
+  if (filter === 'all') return {};
+  if (filter === '4plus') return { p_min_attempts: 4 };
+  return { p_min_attempts: Number(filter), p_max_attempts: Number(filter) };
+}
+
+function matchesAttempts(attempts: number, filter: AttemptFilter) {
+  if (filter === 'all') return true;
+  return filter === '4plus' ? attempts >= 4 : attempts === Number(filter);
+}
+
 /**
  * CSV export helper — RFC 4180 quoting. Quote every field so
  * commas/newlines/quotes round-trip cleanly.
@@ -209,6 +232,7 @@ export default function BroadcastDetailPage() {
   const tStatus = useTranslations('Broadcasts.status');
   const tList = useTranslations('Broadcasts.page');
   const tTiming = useTranslations('Broadcasts.timing');
+  const tSpeed = useTranslations('BroadcastSpeed');
   const locale = useLocale();
   // Shared with the wizard's personalize step — same upload/URL
   // strings, same recommendation, so a retry prompt doesn't teach the
@@ -224,15 +248,18 @@ export default function BroadcastDetailPage() {
   const deferredRecipientSearch = useDeferredValue(recipientSearch);
   const [filtering, startFiltering] = useTransition();
   const [loadingRecipients, setLoadingRecipients] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<RecipientStatus | 'all'>(
-    'all'
-  );
+  // 'excluded' lists who the exclude tags left out instead of recipients.
+  const [statusFilter, setStatusFilter] = useState<
+    RecipientStatus | 'all' | 'excluded'
+  >('all');
+  const [exclusions, setExclusions] = useState<BroadcastExclusion[]>([]);
+  const [attemptFilter, setAttemptFilter] = useState<AttemptFilter>('all');
   const [recipientCount, setRecipientCount] = useState(0);
   const [exporting, setExporting] = useState(false);
   const { page: recipientPage, setPage: setRecipientPage } = useListPage(
     recipientCount,
     50,
-    `${statusFilter}:${deferredRecipientSearch}`
+    `${statusFilter}:${attemptFilter}:${deferredRecipientSearch}`
   );
   const refreshSequence = useRef(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -262,12 +289,37 @@ export default function BroadcastDetailPage() {
   } | null>(null);
 
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speedSettings = useBroadcastSpeedSettings(true);
 
   const refresh = useCallback(async () => {
     const sequence = ++refreshSequence.current;
     setLoadingRecipients(true);
     try {
       const supabase = createClient();
+      if (statusFilter === 'excluded') {
+        const search = deferredRecipientSearch.trim().replace(/[%,()*]/g, ' ');
+        let query = supabase
+          .from('broadcast_exclusions')
+          .select('*, contact:contacts(phone)', { count: 'exact' })
+          .eq('broadcast_id', broadcastId);
+        if (search)
+          query = query.or(`name.ilike.*${search}*,phone.ilike.*${search}*`);
+        const [broadcastResult, exclusionResult] = await Promise.all([
+          supabase.from('broadcasts').select('*').eq('id', broadcastId).single(),
+          query
+            .order('name', { nullsFirst: false })
+            .order('id')
+            .range(recipientPage * 50, recipientPage * 50 + 49),
+        ]);
+        if (sequence !== refreshSequence.current) return;
+        if (broadcastResult.error) throw broadcastResult.error;
+        if (exclusionResult.error) throw exclusionResult.error;
+        setBroadcast(broadcastResult.data);
+        setExclusions((exclusionResult.data ?? []) as BroadcastExclusion[]);
+        setRecipientCount(exclusionResult.count ?? 0);
+        setError(null);
+        return;
+      }
       const [broadcastResult, recipientResult] = await Promise.all([
         supabase.from('broadcasts').select('*').eq('id', broadcastId).single(),
         supabase.rpc('broadcast_recipient_page', {
@@ -276,6 +328,7 @@ export default function BroadcastDetailPage() {
           p_search: deferredRecipientSearch,
           p_limit: 50,
           p_offset: recipientPage * 50,
+          ...attemptBounds(attemptFilter),
         }),
       ]);
       if (sequence !== refreshSequence.current) return;
@@ -294,7 +347,14 @@ export default function BroadcastDetailPage() {
         setLoadingRecipients(false);
       }
     }
-  }, [broadcastId, statusFilter, deferredRecipientSearch, recipientPage, t]);
+  }, [
+    broadcastId,
+    statusFilter,
+    attemptFilter,
+    deferredRecipientSearch,
+    recipientPage,
+    t,
+  ]);
 
   useEffect(() => {
     void refresh();
@@ -395,7 +455,10 @@ export default function BroadcastDetailPage() {
   }, [isSending, refresh]);
 
   const filteredRecipients = recipients.filter(
-    (recipient) => statusFilter === 'all' || recipient.status === statusFilter
+    (recipient) =>
+      statusFilter !== 'excluded' &&
+      (statusFilter === 'all' || recipient.status === statusFilter) &&
+      matchesAttempts(recipient.attempt_count ?? 1, attemptFilter)
   );
 
   /**
@@ -620,6 +683,37 @@ export default function BroadcastDetailPage() {
   ) : (
     targetLabel
   );
+  const {
+    total: progressTotal,
+    done: progressDone,
+    percent: sendProgress,
+  } = broadcastRunProgress(broadcast);
+  const unsent =
+    broadcast.status === 'scheduled' ||
+    (broadcast.status === 'draft' && broadcast.total_recipients > 0);
+  const speedControl = (
+    <BroadcastSpeedControl
+      broadcastId={broadcast.id}
+      ownMps={broadcast.send_mps ?? null}
+      settings={speedSettings}
+      canEdit={canSend}
+      editable={
+        unsent || broadcast.status === 'sending' || broadcast.failed_count > 0
+      }
+      pendingCount={
+        broadcast.status === 'sending'
+          ? Math.max(0, progressTotal - progressDone)
+          : unsent
+            ? broadcast.total_recipients
+            : broadcast.failed_count
+      }
+      onSaved={(sendMps) =>
+        setBroadcast((current) =>
+          current ? { ...current, send_mps: sendMps } : current
+        )
+      }
+    />
+  );
   const campaignDetails = [
     ...(broadcast.started_at
       ? [
@@ -649,6 +743,7 @@ export default function BroadcastDetailPage() {
           },
         ]
       : []),
+    { label: tSpeed('fieldLabel'), value: speedControl },
   ];
   const statusChipClass = `items-center rounded-full border px-2 py-0.5 text-xs font-medium ${status.classes}`;
   const ofAudience = t('stats.ofAudience', {
@@ -657,12 +752,6 @@ export default function BroadcastDetailPage() {
   const ofSent = t('stats.ofSent', { count: broadcast.sent_count });
   // The database leaves this null unless the broadcast used a tracked button.
   const clicks = broadcast.link_click_count;
-
-  const {
-    total: progressTotal,
-    done: progressDone,
-    percent: sendProgress,
-  } = broadcastRunProgress(broadcast);
 
   return (
     <div className="space-y-6">
@@ -1074,17 +1163,18 @@ export default function BroadcastDetailPage() {
           )}
         </div>
       </div>
-      <SendConfirmationDialog
+      <div className="text-muted-foreground hidden items-start gap-2 text-sm sm:flex">
+        <span className="pt-0.5">{tSpeed('fieldLabel')}:</span>
+        {speedControl}
+      </div>
+      <RetryConfirmationDialog
         open={retryConfirmation !== null}
         onOpenChange={(open) => {
           if (!open) setRetryConfirmation(null);
         }}
         broadcast={broadcast}
         recipientId={retryConfirmation?.recipientId}
-        retry
         busy={retrying !== null}
-        title={t('retryHover')}
-        confirmLabel={t('retryRow')}
         onConfirm={() => {
           const target = retryConfirmation?.recipientId;
           setRetryConfirmation(null);
@@ -1101,7 +1191,11 @@ export default function BroadcastDetailPage() {
       >
         <div className="border-border flex flex-col gap-3 border-b p-4 @min-[50rem]:flex-row @min-[50rem]:items-center">
           <h2 className="text-foreground text-sm font-semibold whitespace-nowrap">
-            {statusFilter !== 'all' || deferredRecipientSearch.trim()
+            {statusFilter === 'excluded'
+              ? t('excludedHeader', { count: recipientCount })
+              : statusFilter !== 'all' ||
+            attemptFilter !== 'all' ||
+            deferredRecipientSearch.trim()
               ? t('recipientsHeader', {
                   filtered: recipientCount,
                   total: broadcast.total_recipients,
@@ -1134,10 +1228,16 @@ export default function BroadcastDetailPage() {
                   />
                 }
               >
-                <Filter className="h-3.5 w-3.5" />
+                {statusFilter === 'excluded' ? (
+                  <UserX className="h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <Filter className="h-3.5 w-3.5" aria-hidden />
+                )}
                 {statusFilter === 'all'
                   ? t('allStatuses')
-                  : tStatus(getRecipientStatus(statusFilter).label)}
+                  : statusFilter === 'excluded'
+                    ? t('excludedFilter', { count: broadcast.excluded_count ?? 0 })
+                    : tStatus(getRecipientStatus(statusFilter).label)}
                 <ChevronDown className="h-3 w-3" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="border-border bg-popover">
@@ -1164,6 +1264,64 @@ export default function BroadcastDetailPage() {
                     {tStatus(getRecipientStatus(s).label)}
                   </DropdownMenuItem>
                 ))}
+                {(audienceFilter.excludeTagIds?.length ?? 0) > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={broadcast.excluded_count == null}
+                      onClick={() =>
+                        startFiltering(() => setStatusFilter('excluded'))
+                      }
+                      className={
+                        statusFilter === 'excluded'
+                          ? 'text-primary'
+                          : 'text-popover-foreground'
+                      }
+                    >
+                      <UserX className="size-3.5" aria-hidden />
+                      {broadcast.excluded_count == null
+                        ? t('excludedNotRecorded')
+                        : t('excludedFilter', {
+                            count: broadcast.excluded_count,
+                          })}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-10 px-3 whitespace-nowrap"
+                    title={t('attemptsFilterLabel')}
+                    disabled={statusFilter === 'excluded'}
+                  />
+                }
+              >
+                <RotateCw className="h-3.5 w-3.5" aria-hidden />
+                {t(`attemptsFilter.${attemptFilter}`)}
+                <ChevronDown className="h-3 w-3" aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="border-border bg-popover">
+                {ATTEMPT_FILTERS.map((option) => (
+                  <DropdownMenuItem
+                    key={option}
+                    onClick={() =>
+                      startFiltering(() => setAttemptFilter(option))
+                    }
+                    className={
+                      attemptFilter === option
+                        ? 'text-primary'
+                        : 'text-popover-foreground'
+                    }
+                  >
+                    {t(`attemptsFilter.${option}`)}
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuContent>
             </DropdownMenu>
 
@@ -1172,7 +1330,7 @@ export default function BroadcastDetailPage() {
               size="sm"
               onClick={handleExport}
               disabled={exporting || broadcast.total_recipients === 0}
-              className="h-10 px-3 whitespace-nowrap"
+              className="col-span-2 h-10 px-3 whitespace-nowrap @min-[50rem]:col-span-1"
             >
               {exporting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1184,7 +1342,20 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
 
-        {filteredRecipients.length === 0 ? (
+        {statusFilter === 'excluded' ? (
+          exclusions.length === 0 ? (
+            <div className="flex h-32 items-center justify-center">
+              <p className="text-muted-foreground text-sm">
+                {t('noRecipientsFilter')}
+              </p>
+            </div>
+          ) : (
+            <BroadcastExcludedList
+              exclusions={exclusions}
+              tagsById={tagsById}
+            />
+          )
+        ) : filteredRecipients.length === 0 ? (
           <div className="flex h-32 items-center justify-center">
             <p className="text-muted-foreground text-sm">
               {broadcast.total_recipients === 0

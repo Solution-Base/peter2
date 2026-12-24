@@ -31,6 +31,7 @@ import {
   releaseMediaObjectUrl,
 } from '@/lib/inbox/media-cache';
 import { MessageReactions } from './message-reactions';
+import { SharedContactCards } from './shared-contact-card';
 import { InteractivePreview } from '@/components/interactive/interactive-preview';
 import { useTranslations } from 'next-intl';
 
@@ -232,6 +233,7 @@ function endsInText(message: Message): boolean {
       return !message.interactive_payload;
     case 'audio':
     case 'location':
+    case 'contacts':
       return false;
     default:
       return true;
@@ -365,6 +367,18 @@ function MessageContent({
           <MapPin className="text-muted-foreground h-4 w-4 shrink-0" />
           <span>{message.content_text || t('locationShared')}</span>
         </div>
+      );
+
+    case 'contacts':
+      return message.shared_contacts?.length ? (
+        <SharedContactCards
+          cards={message.shared_contacts}
+          onPrimary={message.sender_type !== 'customer'}
+        />
+      ) : (
+        <p className="text-sm wrap-anywhere whitespace-pre-wrap">
+          {message.content_text || t('unsupported')}
+        </p>
       );
 
     case 'interactive': {
