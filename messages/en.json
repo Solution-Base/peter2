@@ -916,7 +916,9 @@
       "toastDraftSaved": "Draft saved",
       "toastScheduled": "Broadcast scheduled for {time}",
       "leaveConfirm": "You have an unfinished broadcast. Leave this page and lose your progress?",
-      "changeTemplateConfirm": "Changing the template will clear: {items, select, both {the variable values and the header media} variables {the variable values} other {the header media}}. Continue?"
+      "changeTemplateConfirm": "Changing the template will clear: {items, select, both {the variable values and the header media} variables {the variable values} other {the header media}}. Continue?",
+      "toastHandoffOpened": "Opened the broadcast prepared for you. Check each step before sending.",
+      "toastHandoffFailed": "Could not open the prepared broadcast."
     },
     "wizard": {
       "next": "Next",
@@ -970,7 +972,8 @@
         "noMatch": "No contacts match this audience. Change the selection to continue.",
         "estimateFailed": "Couldn't calculate the audience. Try changing the selection.",
         "untagged": "Untagged",
-        "excludedCount": "{count} recipients excluded"
+        "excludedCount": "{count} recipients excluded",
+        "preparedList": "{count, plural, one {# person} other {# people}} from {source}. Upload a file to use another list instead."
       },
       "personalize": {
         "buttonVariable": "Button {number}: {name}",
@@ -1022,7 +1025,10 @@
         "missingValues": "Complete {count, plural, one {# remaining variable} other {# remaining variables}} to continue.",
         "previewContact": "Preview using contact details for {name}.",
         "noVariables": "This template has no variables to personalize.",
-        "fieldUnavailable": "This field is no longer available. Choose another field."
+        "fieldUnavailable": "This field is no longer available. Choose another field.",
+        "typeList": "From the list",
+        "listColumn": "List column",
+        "selectListColumn": "Select a column"
       },
       "scheduleSend": {
         "title": "Review & Send",

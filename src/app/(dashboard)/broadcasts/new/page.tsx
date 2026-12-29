@@ -24,9 +24,16 @@ import {
   whatChangingTemplateClears,
 } from '@/lib/broadcasts/template-change';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import type { VariableMapping } from '@/lib/broadcasts/variables';
+import type { BroadcastHandoff } from '@/lib/broadcasts/handoff';
 import { formatScheduledAt } from '@/lib/broadcasts/schedule';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+
+type PreparedBroadcast = Omit<BroadcastHandoff, 'template'> & {
+  template: MessageTemplate;
+  draft: boolean;
+};
 
 const steps = [
   { label: 'template', key: 'template' },
@@ -69,11 +76,12 @@ export default function NewBroadcastPage() {
       value: string;
     };
     csvContacts?: CsvAudienceContact[];
+    csvSource?: string;
     excludeTagIds?: string[];
   }>({ type: 'tags' });
-  const [variables, setVariables] = useState<
-    Record<string, { type: 'static' | 'field' | 'custom_field'; value: string }>
-  >({});
+  const [variables, setVariables] = useState<Record<string, VariableMapping>>(
+    {}
+  );
   const [headerMedia, setHeaderMedia] = useState<HeaderMedia>(NO_HEADER_MEDIA);
   const [name, setName] = useState('');
 
@@ -82,6 +90,43 @@ export default function NewBroadcastPage() {
     template !== null || name.trim() !== '',
     t('leaveConfirm')
   );
+
+  // Another app (e.g. Ekklesia) can open the wizard with a broadcast it
+  // prepared: /broadcasts/new?handoff={id}. Read once; the query is
+  // dropped so a reload starts empty.
+  const handoffRead = useRef(false);
+  useEffect(() => {
+    if (handoffRead.current) return;
+    handoffRead.current = true;
+    const id = new URLSearchParams(window.location.search).get('handoff');
+    if (!id) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    fetch(`/api/broadcasts/handoffs/${encodeURIComponent(id)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error ?? t('toastHandoffFailed'));
+        return data as PreparedBroadcast;
+      })
+      .then((prepared) => {
+        setName(prepared.name);
+        if (prepared.draft) setDraft(prepared.template);
+        setTemplate(prepared.template);
+        setVariables(prepared.variables);
+        setHeaderMedia(
+          prepared.headerMediaUrl
+            ? { source: 'url', mediaId: '', url: prepared.headerMediaUrl }
+            : defaultHeaderMedia(prepared.template)
+        );
+        if (prepared.recipients.length)
+          setAudience({
+            type: 'csv',
+            csvContacts: prepared.recipients,
+            csvSource: prepared.source ?? undefined,
+          });
+        toast.success(t('toastHandoffOpened'));
+      })
+      .catch((err) => toast.error(err instanceof Error ? err.message : String(err)));
+  }, [t]);
 
   // Viewers are read-only — send them back to the list.
   useEffect(() => {

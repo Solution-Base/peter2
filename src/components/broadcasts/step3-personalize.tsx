@@ -20,6 +20,7 @@ import {
   resolveVariables,
   resolveHeaderVariable,
   buttonVariables,
+  withColumnValues,
   type VariableMapping,
 } from '@/lib/broadcasts/variables';
 import { renderTemplateBody } from '@/lib/whatsapp/broadcast-message';
@@ -35,12 +36,13 @@ import { HeaderMediaPicker } from '@/components/broadcasts/header-media-picker';
 
 import { useAudience } from '@/hooks/use-audience';
 import {
+  audienceColumns,
   fetchAudiencePage,
   type AudienceConfig,
 } from '@/lib/broadcasts/audience';
 const ALL_AUDIENCE: AudienceConfig = { type: 'all' };
 
-type VariableType = 'static' | 'field' | 'custom_field';
+type VariableType = VariableMapping['type'];
 
 interface Step3Props {
   audience?: AudienceConfig;
@@ -91,6 +93,7 @@ export function Step3Personalize({
   const t = useTranslations('Broadcasts.wizard');
   const formId = useId();
   const { resolved } = useAudience(audience);
+  const columns = useMemo(() => audienceColumns(audience), [audience]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [loadingFields, setLoadingFields] = useState(true);
   const [firstContact, setFirstContact] = useState<Contact | null>(null);
@@ -225,13 +228,14 @@ export function Step3Personalize({
           (loadingFields ||
             !customFields.some((field) => field.id === mapping.value))) ||
         (mapping.type === 'field' &&
-          !contactFields.some((field) => field.value === mapping.value))
+          !contactFields.some((field) => field.value === mapping.value)) ||
+        (mapping.type === 'column' && !columns.includes(mapping.value))
       ) {
         missing.push(key);
       }
     }
     return missing;
-  }, [placeholders, variables, customFields, loadingFields]);
+  }, [placeholders, variables, customFields, loadingFields, columns]);
 
   useEffect(() => {
     onValidationChange?.(unmappedKeys.length === 0 && mediaError === null);
@@ -249,6 +253,14 @@ export function Step3Personalize({
   }
 
   const previewContact = firstContact ?? SAMPLE_CONTACT;
+  const previewValues = withColumnValues(
+    firstContactCustomValues,
+    (
+      audience.csvContacts?.find(
+        (row) => firstContact && row.phone === firstContact.phone
+      ) ?? audience.csvContacts?.[0]
+    )?.values
+  );
   const previewVariables = Object.fromEntries(
     placeholders.map(({ key }) => [
       key,
@@ -266,13 +278,13 @@ export function Step3Personalize({
       resolveVariables(
         previewVariables,
         previewContact,
-        firstContactCustomValues
+        previewValues
       )
     ) ?? '';
   const previewHeader = resolveHeaderVariable(
     variables,
     previewContact,
-    firstContactCustomValues
+    previewValues
   );
 
   const previewLabel = firstContact
@@ -324,7 +336,24 @@ export function Step3Personalize({
                     ? t('personalize.staticValue')
                     : mapping.type === 'field'
                       ? t('personalize.contactField')
-                      : t('personalize.customField');
+                      : mapping.type === 'column'
+                        ? t('personalize.listColumn')
+                        : t('personalize.customField');
+                const valueOptions =
+                  mapping.type === 'field'
+                    ? contactFields.map((field) => ({
+                        value: field.value,
+                        label: t(`personalize.fieldMap.${field.labelKey}`),
+                      }))
+                    : mapping.type === 'column'
+                      ? columns.map((column) => ({
+                          value: column,
+                          label: column,
+                        }))
+                      : customFields.map((field) => ({
+                          value: field.id,
+                          label: field.field_name,
+                        }));
                 return (
                   <fieldset key={key} className="min-w-0 space-y-4 p-5">
                     <legend className="sr-only">{label}</legend>
@@ -367,6 +396,14 @@ export function Step3Personalize({
                               value: 'custom_field',
                               label: t('personalize.typeCustom'),
                             },
+                            ...(columns.length
+                              ? [
+                                  {
+                                    value: 'column',
+                                    label: t('personalize.typeList'),
+                                  },
+                                ]
+                              : []),
                           ]}
                           onValueChange={(val) =>
                             updateVariable(key, {
@@ -375,7 +412,9 @@ export function Step3Personalize({
                                 val === 'custom_field' &&
                                 customFields.length === 1
                                   ? customFields[0].id
-                                  : '',
+                                  : val === 'column' && columns.length === 1
+                                    ? columns[0]
+                                    : '',
                             })
                           }
                         >
@@ -396,6 +435,11 @@ export function Step3Personalize({
                             <SelectItem value="custom_field">
                               {t('personalize.typeCustom')}
                             </SelectItem>
+                            {columns.length > 0 && (
+                              <SelectItem value="column">
+                                {t('personalize.typeList')}
+                              </SelectItem>
+                            )}
                           </SelectContent>
                         </Select>
                       </div>
@@ -429,19 +473,7 @@ export function Step3Personalize({
                               mapping.type === 'custom_field' &&
                               (loadingFields || customFields.length === 0)
                             }
-                            items={
-                              mapping.type === 'field'
-                                ? contactFields.map((field) => ({
-                                    value: field.value,
-                                    label: t(
-                                      `personalize.fieldMap.${field.labelKey}`
-                                    ),
-                                  }))
-                                : customFields.map((field) => ({
-                                    value: field.id,
-                                    label: field.field_name,
-                                  }))
-                            }
+                            items={valueOptions}
                             onValueChange={(val) =>
                               updateVariable(key, { value: val || '' })
                             }
@@ -459,7 +491,9 @@ export function Step3Personalize({
                                 placeholder={
                                   mapping.type === 'field'
                                     ? t('personalize.selectContactField')
-                                    : loadingFields
+                                    : mapping.type === 'column'
+                                      ? t('personalize.selectListColumn')
+                                      : loadingFields
                                       ? t('personalize.loadingFields')
                                       : customFields.length === 0
                                         ? t('personalize.noCustomFields')
@@ -470,26 +504,15 @@ export function Step3Personalize({
                               />
                             </SelectTrigger>
                             <SelectContent>
-                              {mapping.type === 'field'
-                                ? contactFields.map((field) => (
-                                    <SelectItem
-                                      key={field.value}
-                                      value={field.value}
-                                    >
-                                      {t(
-                                        `personalize.fieldMap.${field.labelKey}`
-                                      )}
-                                    </SelectItem>
-                                  ))
-                                : customFields.map((field) => (
-                                    <SelectItem
-                                      key={field.id}
-                                      value={field.id}
-                                      className="items-start py-2 [&>*]:min-w-0 [&>*]:shrink [&>*]:wrap-anywhere [&>*]:whitespace-normal"
-                                    >
-                                      {field.field_name}
-                                    </SelectItem>
-                                  ))}
+                              {valueOptions.map((option) => (
+                                <SelectItem
+                                  key={option.value}
+                                  value={option.value}
+                                  className="items-start py-2 [&>*]:min-w-0 [&>*]:shrink [&>*]:wrap-anywhere [&>*]:whitespace-normal"
+                                >
+                                  {option.label}
+                                </SelectItem>
+                              ))}
                             </SelectContent>
                           </Select>
                         )}

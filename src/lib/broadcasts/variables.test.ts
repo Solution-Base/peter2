@@ -9,6 +9,7 @@ import {
   resolveButtonVariables,
   HEADER_VARIABLE_KEY,
   templateVariableKeys,
+  withColumnValues,
 } from './variables';
 import type { Contact } from '@/types';
 
@@ -181,5 +182,24 @@ describe('templateVariableKeys', () => {
         header_content: '{{1}}',
       })
     ).toEqual([]);
+  });
+});
+
+describe('list columns', () => {
+  it("fills a value from the person's own row of an uploaded list", () => {
+    const values = withColumnValues(new Map([['field-1', 'VIP']]), { Ticket: 'abc' });
+    const mapping = {
+      '1': { type: 'column' as const, value: 'Ticket' },
+      '2': { type: 'custom_field' as const, value: 'field-1' },
+      'button:0': { type: 'column' as const, value: 'Ticket' },
+    };
+    expect(resolveVariables(mapping, contact, values)).toEqual(['abc', 'VIP']);
+    expect(resolveButtonVariables(mapping, contact, values)).toEqual({ 0: 'abc' });
+  });
+
+  it('is empty for a column the row does not have', () => {
+    expect(
+      resolveVariables({ '1': { type: 'column', value: 'Seat' } }, contact, withColumnValues(undefined, {}))
+    ).toEqual(['']);
   });
 });

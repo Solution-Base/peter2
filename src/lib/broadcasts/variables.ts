@@ -25,12 +25,28 @@ import { extractTemplateVariables } from '@/lib/whatsapp/template-validators';
  * "2", …) is resolved at send time. `field` maps to a built-in contact
  * field (name/phone/email/company); `custom_field` maps to a
  * contact_custom_values.value row keyed by the custom_fields.id stored
- * in `value`.
+ * in `value`; `column` maps to a column of an uploaded list, named in
+ * `value`, read from the custom values under {@link columnValueKey}.
  */
 export type VariableMapping =
   | { type: 'static'; value: string }
   | { type: 'field'; value: string }
-  | { type: 'custom_field'; value: string };
+  | { type: 'custom_field'; value: string }
+  | { type: 'column'; value: string };
+
+/** Where a list column's value sits among a contact's custom values. */
+export const columnValueKey = (column: string) => `column:${column}`;
+
+/** A contact's custom values with one list row's columns added. */
+export function withColumnValues(
+  customValues: Map<string, string> | undefined,
+  columns: Record<string, string> | undefined
+): Map<string, string> {
+  const merged = new Map(customValues);
+  for (const [column, value] of Object.entries(columns ?? {}))
+    merged.set(columnValueKey(column), value);
+  return merged;
+}
 
 /** contactId → (customFieldId → value). */
 // A colon cannot occur in a Meta placeholder name.
@@ -112,6 +128,8 @@ function resolveVariable(
     };
     return fieldMap[v.value] ?? '';
   }
+
+  if (v.type === 'column') return customValues?.get(columnValueKey(v.value)) ?? '';
 
   // custom_field
   return customValues?.get(v.value) ?? '';

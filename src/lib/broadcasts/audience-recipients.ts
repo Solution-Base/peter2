@@ -9,6 +9,7 @@ import {
   resolveButtonVariables,
   resolveHeaderVariable,
   resolveVariables,
+  withColumnValues,
   type VariableMapping,
 } from '@/lib/broadcasts/variables';
 import type { BroadcastContactRecipient } from '@/lib/whatsapp/broadcast-core';
@@ -33,6 +34,8 @@ export async function resolveAudienceRecipients(
   if (!resolved) return [];
 
   let ids: string[];
+  // An uploaded list's own columns, by the contact each row became.
+  const columns = new Map<string, Record<string, string>>();
   if (resolved.kind === 'csv') {
     const details = new Map(
       resolved.contacts.map((row) => [
@@ -48,6 +51,10 @@ export async function resolveAudienceRecipients(
       details
     );
     ids = [...new Set(resolved.contacts.flatMap((row) => idByPhone.get(row.phone) ?? []))];
+    for (const row of resolved.contacts) {
+      const id = idByPhone.get(row.phone);
+      if (id && row.values && !columns.has(id)) columns.set(id, row.values);
+    }
   } else if (resolved.kind === 'ids') {
     ids = resolved.ids;
   } else {
@@ -73,7 +80,7 @@ export async function resolveAudienceRecipients(
   return ids.flatMap((id) => {
     const contact = contacts.get(id);
     if (!contact) return [];
-    const values = customValues.get(id);
+    const values = withColumnValues(customValues.get(id), columns.get(id));
     return [{
       contactId: id,
       params: resolveVariables(variables, contact, values),

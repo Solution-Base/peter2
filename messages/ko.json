@@ -916,7 +916,9 @@
       "toastDraftSaved": "초안이 저장되었습니다",
       "toastScheduled": "브로드캐스트가 {time}에 예약되었습니다",
       "leaveConfirm": "완료하지 않은 브로드캐스트가 있습니다. 이 페이지를 나가면 진행 내용이 사라집니다. 나갈까요?",
-      "changeTemplateConfirm": "템플릿을 변경하면 다음 항목이 초기화됩니다: {items, select, both {변수 값과 헤더 미디어} variables {변수 값} other {헤더 미디어}}. 계속할까요?"
+      "changeTemplateConfirm": "템플릿을 변경하면 다음 항목이 초기화됩니다: {items, select, both {변수 값과 헤더 미디어} variables {변수 값} other {헤더 미디어}}. 계속할까요?",
+      "toastHandoffOpened": "준비된 브로드캐스트를 열었습니다. 보내기 전에 각 단계를 확인하세요.",
+      "toastHandoffFailed": "준비된 브로드캐스트를 열 수 없습니다."
     },
     "wizard": {
       "next": "다음",
@@ -970,7 +972,8 @@
         "noMatch": "이 대상과 일치하는 연락처가 없습니다. 계속하려면 선택을 변경하세요.",
         "estimateFailed": "대상을 계산하지 못했습니다. 선택을 변경해 보세요.",
         "untagged": "태그 없음",
-        "excludedCount": "수신자 {count}명 제외"
+        "excludedCount": "수신자 {count}명 제외",
+        "preparedList": "{source}에서 {count}명. 다른 목록을 쓰려면 파일을 업로드하세요."
       },
       "personalize": {
         "buttonVariable": "버튼 {number}: {name}",
@@ -1022,7 +1025,10 @@
         "missingValues": "계속하려면 남은 변수 {count}개를 설정하세요.",
         "previewContact": "{name}의 연락처 정보를 사용한 미리보기입니다.",
         "noVariables": "이 템플릿에는 개인화할 변수가 없습니다.",
-        "fieldUnavailable": "이 필드는 더 이상 사용할 수 없습니다. 다른 필드를 선택하세요."
+        "fieldUnavailable": "이 필드는 더 이상 사용할 수 없습니다. 다른 필드를 선택하세요.",
+        "typeList": "목록에서",
+        "listColumn": "목록 열",
+        "selectListColumn": "열 선택"
       },
       "scheduleSend": {
         "title": "검토 및 전송",

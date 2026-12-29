@@ -197,7 +197,7 @@ export async function POST(
         keys.some(
           (key) =>
             !variables[key]?.value?.trim() ||
-            !['static', 'field', 'custom_field'].includes(variables[key].type)
+            !['static', 'field', 'custom_field', 'column'].includes(variables[key].type)
         ) ||
         (isHeaderMediaKind(draft.header_type) && headerMediaError(headerMedia))
       )
@@ -217,6 +217,17 @@ export async function POST(
             original[k]?.value !== variables[k].value
         );
       let recipients = null;
+      // A list's columns are not kept after saving, so its values can't be read again.
+      if (
+        remap &&
+        [...Object.values(original), ...Object.values(variables)].some(
+          (mapping) => mapping?.type === 'column'
+        )
+      )
+        return fail(
+          'Values from an uploaded list cannot be changed on a saved broadcast. Create a new broadcast instead.',
+          400
+        );
       if (remap) {
         const { rows, error: readError } = await fetchAllRows<{
           id: string;

@@ -37,6 +37,14 @@ and polish.
   everything stays on one broadcast page. `GET /api/v1/templates` lists
   templates and their approval status. Needs
   `supabase/migrations/080_api_broadcast_recipients.sql`.
+- **Open a broadcast another app prepared.** `POST
+  /api/v1/broadcasts/handoffs` saves a broadcast (template, header
+  image, people and their own values) for 7 days without sending it.
+  `/broadcasts/new?handoff={id}` opens the wizard filled in, to check
+  and send from there. A template with the same name and language is
+  used as it is; otherwise it opens as a new template for Meta's review.
+  The personalize step can fill a value from the list's own columns.
+  Needs `supabase/migrations/085_broadcast_handoffs.sql`.
 - **Template links.** `/templates?new=1&name=…&body=…` opens the new
   template form already filled in, for the admin to check and submit.
 

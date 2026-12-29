@@ -395,7 +395,7 @@ export function Step2SelectAudience({
                   const file = event.target.files?.[0];
                   const request = ++csvRequest.current;
                   setCsvError('');
-                  onUpdate({ ...audience, csvContacts: [] });
+                  onUpdate({ ...audience, csvContacts: [], csvSource: undefined });
                   if (!file) return;
                   setCsvLoading(true);
                   try {
@@ -412,6 +412,7 @@ export function Step2SelectAudience({
                       setCsvError(importT('toastNoValidRows'));
                     onUpdate({
                       ...audience,
+                      csvSource: undefined,
                       csvContacts: unique.map(
                         ({ phone, name, phone_conversion }) => ({
                           phone,
@@ -428,6 +429,14 @@ export function Step2SelectAudience({
                   }
                 }}
               />
+              {audience.csvSource && audience.csvContacts?.length ? (
+                <p className="text-foreground text-sm" role="status">
+                  {t('selectAudience.preparedList', {
+                    source: audience.csvSource,
+                    count: audience.csvContacts.length,
+                  })}
+                </p>
+              ) : null}
               <p className="text-muted-foreground text-xs">
                 {importT('uploadHint')}
               </p>

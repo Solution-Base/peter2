@@ -916,7 +916,9 @@
       "toastDraftSaved": "Draf disimpan",
       "toastScheduled": "Blast dijadwalkan pada {time}",
       "leaveConfirm": "Anda memiliki blast yang belum selesai. Tinggalkan halaman ini dan kehilangan kemajuan Anda?",
-      "changeTemplateConfirm": "Mengganti template akan menghapus: {items, select, both {nilai variabel dan media header} variables {nilai variabel} other {media header}}. Lanjutkan?"
+      "changeTemplateConfirm": "Mengganti template akan menghapus: {items, select, both {nilai variabel dan media header} variables {nilai variabel} other {media header}}. Lanjutkan?",
+      "toastHandoffOpened": "Siaran yang disiapkan sudah dibuka. Periksa setiap langkah sebelum mengirim.",
+      "toastHandoffFailed": "Siaran yang disiapkan tidak bisa dibuka."
     },
     "wizard": {
       "next": "Lanjut",
@@ -970,7 +972,8 @@
         "noMatch": "Tidak ada kontak yang cocok dengan audiens ini. Ubah pilihan untuk melanjutkan.",
         "estimateFailed": "Gagal menghitung audiens. Coba ubah pilihan.",
         "untagged": "Tanpa tag",
-        "excludedCount": "{count} penerima dikecualikan"
+        "excludedCount": "{count} penerima dikecualikan",
+        "preparedList": "{count} orang dari {source}. Unggah file untuk memakai daftar lain."
       },
       "personalize": {
         "buttonVariable": "Tombol {number}: {name}",
@@ -1022,7 +1025,10 @@
         "missingValues": "Lengkapi {count} variabel yang tersisa untuk melanjutkan.",
         "previewContact": "Pratinjau menggunakan detail kontak {name}.",
         "noVariables": "Template ini tidak memiliki variabel untuk dipersonalisasi.",
-        "fieldUnavailable": "Kolom ini tidak lagi tersedia. Pilih kolom lain."
+        "fieldUnavailable": "Kolom ini tidak lagi tersedia. Pilih kolom lain.",
+        "typeList": "Dari daftar",
+        "listColumn": "Kolom daftar",
+        "selectListColumn": "Pilih kolom"
       },
       "scheduleSend": {
         "title": "Tinjau & Kirim",

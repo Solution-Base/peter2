@@ -25,6 +25,8 @@ export interface CsvAudienceContact {
   phone: string;
   name?: string;
   phone_conversion?: PhoneConversion | null;
+  /** The row's other columns, usable as template values. */
+  values?: Record<string, string>;
 }
 
 export interface AudienceConfig {
@@ -32,6 +34,8 @@ export interface AudienceConfig {
   tagIds?: string[];
   customField?: CustomFieldFilter;
   csvContacts?: CsvAudienceContact[];
+  /** Who prepared the list, when another app (e.g. Ekklesia) did. */
+  csvSource?: string;
   /** Contacts carrying any of these tags are subtracted from the result. */
   excludeTagIds?: string[];
 }
@@ -286,4 +290,10 @@ export async function fetchAudiencePage(
   return rows.sort((a, b) =>
     contactDisplayName(a).localeCompare(contactDisplayName(b))
   );
+}
+
+/** The column names an uploaded list carries besides phone and name. */
+export function audienceColumns(audience: Pick<AudienceConfig, 'type' | 'csvContacts'>): string[] {
+  if (audience.type !== 'csv') return [];
+  return [...new Set((audience.csvContacts ?? []).flatMap((row) => Object.keys(row.values ?? {})))];
 }

@@ -355,6 +355,39 @@ empty list clears it. Scope: `broadcasts:send`. `409 conflict` once it
 has started. Response (200):
 `{ "data": { "broadcast_id", "status": "replaced", "accepted", "rejected" } }`.
 
+### `POST /api/v1/broadcasts/handoffs`
+
+Prepare a broadcast for a person to check and send in the wizard. Scope:
+`broadcasts:send`. Nothing is sent and no broadcast is saved: open
+`/broadcasts/new?handoff={id}` within 7 days and the wizard starts filled
+in with the name, template, header image, people and personalization.
+
+```jsonc
+{
+  "name": "Christmas 2026 news",
+  "source": "Ekklesia: Christmas 2026",       // shown with the list
+  "template": {                                 // as POST /api/whatsapp/templates/submit
+    "name": "ekklesia_christmas_news", "language": "id", "category": "Utility",
+    "body_text": "Hi {{1}}, news about {{2}}: …",
+    "buttons": [{ "type": "URL", "text": "Open my ticket", "url": "https://ekk.example/t/{{1}}" }]
+  },
+  "header_media_url": "https://ekk.example/poster.png",
+  "recipients": [{ "to": "+6281234567890", "name": "Ana", "values": { "Name": "Ana", "Ticket": "abc" } }],
+  "variables": {
+    "1": { "type": "column", "value": "Name" },      // from the person's own values
+    "2": { "type": "static", "value": "Christmas 2026" },
+    "button:0": { "type": "column", "value": "Ticket" }
+  }
+}
+// → 201 { "data": { "id": "…", "expires_at": "…" } }
+```
+
+A template with the same `name` and `language` already in the account is
+used as it is. Otherwise the template opens as a new one, sent for Meta's
+review when the broadcast is sent. `recipients` may be empty, so the
+person picks the audience in the wizard. At most 10,000 recipients and 10
+values each.
+
 ### `GET /api/v1/templates`
 
 The account's message templates, so you can check that the one you
