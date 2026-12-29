@@ -12,7 +12,6 @@ import { Step3Personalize } from '@/components/broadcasts/step3-personalize';
 import { Step4ScheduleSend } from '@/components/broadcasts/step4-schedule-send';
 import {
   BroadcastSavedError,
-  saveBroadcast,
   useBroadcastSending,
 } from '@/hooks/use-broadcast-sending';
 import {
@@ -21,6 +20,7 @@ import {
 } from '@/lib/broadcasts/header-media';
 import {
   defaultHeaderMedia,
+  editedTemplateCarryOver,
   whatChangingTemplateClears,
 } from '@/lib/broadcasts/template-change';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
@@ -57,6 +57,9 @@ export default function NewBroadcastPage() {
     setCurrentStep(index);
   }
   const [template, setTemplate] = useState<MessageTemplate | null>(null);
+  // A template written for this broadcast stays offered on step 1 after
+  // another one is picked, so switching back doesn't mean writing it again.
+  const [draft, setDraft] = useState<MessageTemplate | null>(null);
   const [audience, setAudience] = useState<{
     type: 'all' | 'tags' | 'custom_field' | 'csv';
     tagIds?: string[];
@@ -87,7 +90,22 @@ export default function NewBroadcastPage() {
 
   // The variable values and the image belong to the template they were set for.
   function selectTemplate(next: MessageTemplate) {
-    if (next.id !== template?.id) {
+    if (template && next.id === template.id) {
+      // The same draft, edited: keep what still fits it, and have
+      // personalization checked again if anything changed.
+      const carried = editedTemplateCarryOver(
+        template,
+        next,
+        variables,
+        headerMedia
+      );
+      if (carried.changed) {
+        setHighestStep((previous) => Math.min(previous, 1));
+        setPersonalizationValid(false);
+        setVariables(carried.variables);
+        setHeaderMedia(carried.media);
+      }
+    } else {
       const clears = whatChangingTemplateClears(
         template,
         variables,
@@ -103,6 +121,7 @@ export default function NewBroadcastPage() {
       setVariables({});
       setHeaderMedia(defaultHeaderMedia(next));
     }
+    if (next.status === 'DRAFT') setDraft(next);
     setTemplate(next);
   }
 
@@ -113,7 +132,7 @@ export default function NewBroadcastPage() {
   const [savedId, setSavedId] = useState<string | null>(null);
 
   /** Sends now, or saves the broadcast to go out at `scheduledAt` (ISO). */
-  async function handleSend(scheduledAt?: string) {
+  async function handleSend(scheduledAt?: string, saveOnly = false) {
     if (!template || submitted.current) return;
     submitted.current = true;
 
@@ -132,9 +151,11 @@ export default function NewBroadcastPage() {
         headerMediaUrl: headerMedia.url,
         headerMediaId: headerMedia.mediaId,
         scheduledAt,
+        saveOnly,
       });
       await release();
-      if (scheduledAt) {
+      if (saveOnly) toast.success(t('toastDraftSaved'));
+      else if (scheduledAt) {
         toast.success(
           t('toastScheduled', { time: formatScheduledAt(scheduledAt) })
         );
@@ -155,31 +176,12 @@ export default function NewBroadcastPage() {
     }
   }
 
-  /**
-   * Writes a draft broadcast row — no recipients, no sending. The user
-   * can revisit it via the list page to finish the flow later. We
-   * don't persist the in-progress audience/variable config here
-   * because the current schema doesn't carry it past `audience_filter`
-   * and `template_variables`; those are enough for the user to
-   * recognize the draft but not to exactly round-trip into the wizard.
-   * A full resume-draft UX is a future polish.
-   */
   async function handleSaveDraft() {
     if (!template || !name.trim()) {
       toast.error(t('toastGiveName'));
       return;
     }
-    try {
-      await saveBroadcast({ name: name.trim(), template, audience, variables }, true);
-    } catch (err) {
-      toast.error(
-        t('toastFailedDraft', { error: err instanceof Error ? err.message : String(err) })
-      );
-      return;
-    }
-    toast.success(t('toastDraftSaved'));
-    await release();
-    router.push('/broadcasts');
+    await handleSend(undefined, true);
   }
 
   async function openSaved() {
@@ -255,6 +257,7 @@ export default function NewBroadcastPage() {
           {currentStep === 0 && (
             <Step1ChooseTemplate
               selectedTemplate={template}
+              draft={draft}
               onSelect={selectTemplate}
               onNext={() => nextStep(1)}
               onBack={handleLeave}

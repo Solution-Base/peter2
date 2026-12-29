@@ -25,21 +25,20 @@ import {
 } from '@/lib/whatsapp/broadcast-core';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
 
-// The `after()` fan-out sends sequentially within this route's max
-// duration, the same constraint the v1 broadcast route documents. The
-// planner caps a single call well inside that budget and reports any
-// leftovers as `remaining`, and deliverBroadcast stops early rather
-// than being cut off mid-write.
+// The `after()` fan-out runs within this route's max duration, the same
+// constraint the v1 broadcast route documents: deliverBroadcast stops
+// before it, and with batched delivery the broadcast cron sends the rest.
 //
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there). Enforced by
 // broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestStartedAt = Date.now();
   try {
     // Retrying is a send, so it needs the same 'agent' role as
     // starting a broadcast — a viewer must not be able to re-blast a
@@ -82,7 +81,7 @@ export async function POST(
     // been sent, and the plan carries explicit row ids that the claim
     // above already verified belong to this account.
     if (plan.planned.length > 0) {
-      after(() => deliverBroadcast(supabaseAdmin(), plan));
+      after(() => deliverBroadcast(supabaseAdmin(), plan, { requestStartedAt }));
     }
 
     return NextResponse.json({

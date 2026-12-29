@@ -35,7 +35,7 @@ beforeEach(() => {
       mocks.is(...args);
       return query;
     },
-    maybeSingle: async () => ({ data: mocks.draft, error: null }),
+    maybeSingle: async () => ({ data: mocks.draft ? {...body, ...mocks.draft} : null, error: null }),
     update: (row: unknown) => {
       mocks.update(row);
       return query;
@@ -67,7 +67,7 @@ it('updates the selected account draft instead of inserting a duplicate when ano
   expect(mocks.eq).toHaveBeenCalledWith('id', id);
   expect(mocks.is).toHaveBeenCalledWith('meta_template_id', null);
   expect(mocks.update).toHaveBeenCalledWith(
-    expect.objectContaining({ name: 'edited_draft', account_id: 'account-a' })
+    expect.objectContaining({ name: 'edited_draft', status: 'PENDING' })
   );
   expect(mocks.upsert).not.toHaveBeenCalled();
 });

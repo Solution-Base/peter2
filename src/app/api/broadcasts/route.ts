@@ -3,9 +3,12 @@
 // for its audience, then keep it as a draft, schedule it, or start it.
 // It goes through createBroadcast, the same save as POST /api/v1/broadcasts.
 //
-// Body: { id, name, template_name, template_language, variables, audience,
-//         header_media_url?, header_media_id?, scheduled_at?, draft? }
+// Body: { id, name, template_id?, template_category?, template_draft?, template_name,
+//         template_language, variables, audience, header_media_url?,
+//         header_media_id?, scheduled_at?, draft? }
 // `id` is chosen by the wizard, so a lost reply still knows the broadcast.
+// With a template id it is saved as a draft with its recipients, and
+// started through POST /api/broadcasts/{id}/template (Meta review).
 //
 // Response (200): { id, status, scheduled_at, total_recipients }
 // ============================================================
@@ -18,6 +21,8 @@ import { ContactError } from '@/lib/api/v1/contacts';
 import type { AudienceConfig } from '@/lib/broadcasts/audience';
 import { resolveAudienceRecipients } from '@/lib/broadcasts/audience-recipients';
 import type { VariableMapping } from '@/lib/broadcasts/variables';
+import { saveBroadcastTemplateDraft } from '@/lib/broadcasts/template-draft';
+import type { TemplatePayload } from '@/lib/whatsapp/template-validators';
 import {
   createBroadcast,
   deliverBroadcast,
@@ -27,7 +32,7 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required). Enforced by broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
 
@@ -38,6 +43,7 @@ export async function POST(request: Request) {
     if (!body || typeof body !== 'object') {
       return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400 });
     }
+    const requestStartedAt = Date.now();
     const draft = body.draft === true;
     if (!draft) {
       // Same bucket as /start: this is "starting a campaign" too.
@@ -48,15 +54,34 @@ export async function POST(request: Request) {
     const variables = (body.variables ?? {}) as Record<string, VariableMapping>;
     const audience = (body.audience ?? {}) as AudienceConfig;
 
+    const templateId = text(body.template_id);
+    if (templateId && body.template_draft) {
+      try {
+        await saveBroadcastTemplateDraft(
+          supabase,
+          accountId,
+          userId,
+          templateId,
+          body.template_draft as TemplatePayload
+        );
+      } catch (error) {
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : 'Failed to save the template' },
+          { status: 400 }
+        );
+      }
+    }
+
     const created = await createBroadcast(supabase, accountId, userId, {
       id: text(body.id) ?? undefined,
       name: text(body.name),
       templateName: text(body.template_name) ?? '',
       templateLanguage: text(body.template_language),
+      template: templateId
+        ? { id: templateId, category: text(body.template_category) ?? '' }
+        : null,
       // Found after the broadcast is saved, so it shows in the list at once.
-      contacts: draft
-        ? []
-        : () => resolveAudienceRecipients(supabase, accountId, userId, audience, variables),
+      contacts: () => resolveAudienceRecipients(supabase, accountId, userId, audience, variables),
       variables,
       audienceFilter: {
         type: audience.type,
@@ -72,7 +97,7 @@ export async function POST(request: Request) {
 
     // Fan out on the service-role client after the reply, like /start.
     const plan = created.plan;
-    if (plan) after(() => deliverBroadcast(supabaseAdmin(), plan));
+    if (plan) after(() => deliverBroadcast(supabaseAdmin(), plan, { requestStartedAt }));
 
     return NextResponse.json({
       id: created.broadcastId,

@@ -1,6 +1,6 @@
 // ============================================================
 // GET /api/broadcasts/cron — start broadcasts whose scheduled time
-// has come.
+// has come, and continue broadcasts sent in batches.
 //
 // Meant to be hit every minute or so by a scheduler (Vercel Cron /
 // external pinger). Auth is the same shared secret as the automation
@@ -15,19 +15,27 @@
 // it goes back to draft with its recipients, so a scheduler that was down
 // can't send old broadcasts at a surprising time.
 //
+// With batched delivery (BROADCAST_DELIVERY_MODE, the default on Vercel)
+// each run sends for a few minutes and lets go of the broadcast's send
+// lease. This picks up every sending broadcast whose lease has run out
+// and sends its next batch (planBroadcastResume).
+//
 // Response (200):
-//   { "started": 2, "skipped": 0 }
+//   { "started": 2, "skipped": 0, "continued": 1 }
 // ============================================================
 
 import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, after } from 'next/server';
 
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { processWaitingTemplates } from '@/lib/broadcasts/process-template-review';
 import { maxLateMs } from '@/lib/broadcasts/max-late';
 import {
   planBroadcastStart,
+  planBroadcastResume,
+  findStalledBroadcasts,
   deliverBroadcast,
-  finalizeBroadcastStatus,
+  settleBroadcastRun,
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
 
@@ -36,12 +44,13 @@ import {
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there). Enforced by
 // broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 // More than this at once just wait for the next tick.
 const MAX_PER_RUN = 10;
 
 export async function GET(request: Request) {
+  const requestStartedAt = Date.now();
   const expected = process.env.AUTOMATION_CRON_SECRET;
   if (!expected) {
     return NextResponse.json({ error: 'cron not configured' }, { status: 503 });
@@ -102,20 +111,42 @@ export async function GET(request: Request) {
         nowIso
       );
       if (plan.planned.length > 0) {
-        after(() => deliverBroadcast(admin, plan));
+        after(() => deliverBroadcast(admin, plan, { requestStartedAt }));
       } else {
-        await finalizeBroadcastStatus(admin, row.id as string, 0);
+        await settleBroadcastRun(admin, plan, 0);
       }
       started++;
     } catch (err) {
       // A 409 means a "Start now" click, a cancel, a later time or another
       // run got there first. Anything else was already closed out as failed
       // by the planner.
-      if (!(err instanceof BroadcastError && err.code === 'conflict')) {
+      if (!(err instanceof BroadcastError && ['conflict', 'template_review'].includes(err.code))) {
         console.error(`[broadcasts-cron] could not start ${row.id}:`, err);
       }
     }
   }
 
-  return NextResponse.json({ started, skipped: late?.length ?? 0 });
+  let continued = 0;
+  try {
+    for (const stalled of await findStalledBroadcasts(admin, MAX_PER_RUN)) {
+      try {
+        const plan = await planBroadcastResume(admin, stalled);
+        if (!plan) continue;
+        if (plan.planned.length > 0) {
+          after(() => deliverBroadcast(admin, plan, { requestStartedAt, leaseHeld: true }));
+        } else {
+          await settleBroadcastRun(admin, plan, 0);
+        }
+        continued++;
+      } catch (err) {
+        // Already closed out as failed by the planner.
+        console.error(`[broadcasts-cron] could not continue ${stalled.id}:`, err);
+      }
+    }
+  } catch (err) {
+    console.error('[broadcasts-cron] continue scan failed:', err);
+  }
+
+  after(() => processWaitingTemplates(admin, { requestStartedAt }));
+  return NextResponse.json({ started, skipped: late?.length ?? 0, continued });
 }

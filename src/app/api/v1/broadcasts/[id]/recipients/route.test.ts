@@ -67,7 +67,7 @@ describe('POST /api/v1/broadcasts/{id}/recipients', () => {
     expect(res.status).toBe(202);
     expect(after).toHaveBeenCalledTimes(1);
     after.mock.calls[0][0]();
-    expect(deliverBroadcast).toHaveBeenCalledWith({}, plan);
+    expect(deliverBroadcast).toHaveBeenCalledWith({}, plan, { requestStartedAt: expect.any(Number) });
   });
 
   it('passes a busy refusal through as 409', async () => {

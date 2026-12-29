@@ -38,18 +38,18 @@ import {
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
 
-// Same bound as POST /api/v1/broadcasts — see the note there. The
-// planner caps one call to fit, and reports leftovers as `remaining`.
+// Same bound as POST /api/v1/broadcasts — see the note there.
 //
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there). Enforced by
 // broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestStartedAt = Date.now();
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
     const { id } = await params;
@@ -71,7 +71,7 @@ export async function POST(
     // ctx.supabase is already service-role, so it serves both the
     // planning reads and the post-response fan-out.
     if (plan.planned.length > 0) {
-      after(() => deliverBroadcast(ctx.supabase, plan));
+      after(() => deliverBroadcast(ctx.supabase, plan, { requestStartedAt }));
     }
 
     return ok(

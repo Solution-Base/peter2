@@ -5,9 +5,10 @@ BEGIN;
 
 ALTER TABLE public.broadcasts DROP CONSTRAINT IF EXISTS broadcasts_status_check;
 ALTER TABLE public.broadcasts ADD CONSTRAINT broadcasts_status_check
-  CHECK (status IN ('preparing', 'draft', 'scheduled', 'sending', 'sent', 'failed'));
+  CHECK (status IN ('preparing', 'draft', 'awaiting_template', 'scheduled', 'sending', 'sent', 'failed'));
 
--- As in 078, but a broadcast still being saved is busy too.
+-- As in 080, but a broadcast still being saved, or waiting for its
+-- template's review (078), is busy too.
 CREATE OR REPLACE FUNCTION public.append_broadcast_recipients(
   p_account_id UUID,
   p_broadcast_id UUID,
@@ -25,7 +26,7 @@ BEGIN
     RETURN QUERY SELECT 'not_found'::TEXT, NULL::TIMESTAMPTZ;
     RETURN;
   END IF;
-  IF current_status IN ('preparing', 'sending') THEN
+  IF current_status IN ('preparing', 'awaiting_template', 'sending') THEN
     RETURN QUERY SELECT 'busy'::TEXT, NULL::TIMESTAMPTZ;
     RETURN;
   END IF;

@@ -1,3 +1,4 @@
+import { processWaitingTemplates } from '@/lib/broadcasts/process-template-review';
 import { prepareContactPhones } from '@/lib/contacts/prepare-phones';
 import { internationalPhone } from '@/lib/whatsapp/international-phone';
 import { NextResponse, after } from 'next/server';
@@ -32,13 +33,13 @@ const log = createLogger('webhook');
 
 // The `after()` callback in POST runs within this route's max duration.
 // Inbound processing can fan out to per-media Meta verification calls, so
-// give it headroom beyond the platform default (Vercel clamps this to the
-// plan's ceiling). Tune as needed.
+// give it headroom beyond the platform default, up to the most Vercel
+// Hobby allows.
 //
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there). Enforced by
 // broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 // Lazy-initialized to avoid build-time crash when env vars are missing
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -291,6 +292,9 @@ async function resolveAppSecret(body: {
 
 // POST - Receive messages
 export async function POST(request: Request) {
+  // A batched broadcast that a template update starts below must finish
+  // its run inside this request's time limit, counted from here.
+  const requestStartedAt = Date.now();
   // Read raw body first so we can HMAC-verify the exact bytes Meta
   // signed. request.json() would re-encode and break the signature.
   const rawBody = await request.text();
@@ -338,7 +342,7 @@ export async function POST(request: Request) {
   after(async () => {
     const startedAt = Date.now();
     try {
-      await processWebhook(body);
+      await processWebhook(body, requestStartedAt);
       log.info('processed', {
         entries: body.entry?.length ?? 0,
         ms: Date.now() - startedAt,
@@ -428,8 +432,12 @@ function toContentType(type: string): string {
   return 'text'; // reaction, unknown → text fallback
 }
 
-async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
+async function processWebhook(
+  body: { entry?: WhatsAppWebhookEntry[] },
+  requestStartedAt: number,
+) {
   if (!body.entry) return;
+  const changedTemplates = new Set<string>();
 
   for (const entry of body.entry) {
     for (const change of entry.changes) {
@@ -449,6 +457,10 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           { field: change.field, value: change.value as unknown },
           supabaseAdmin()
         );
+        if (['message_template_status_update', 'template_category_update'].includes(change.field)) {
+          const metaId = (change.value as { message_template_id?: string | number }).message_template_id;
+          if (metaId) changedTemplates.add(String(metaId));
+        }
         continue;
       }
 
@@ -500,6 +512,17 @@ async function processWebhook(body: { entry?: WhatsAppWebhookEntry[] }) {
           decryptedAccessToken
         );
       }
+    }
+  }
+  for (const metaId of changedTemplates) {
+    const db = supabaseAdmin();
+    const { data, error } = await db
+      .from('message_templates')
+      .select('id')
+      .eq('meta_template_id', metaId);
+    if (error) throw new Error(error.message);
+    for (const template of data ?? []) {
+      await processWaitingTemplates(db, { templateId: template.id, requestStartedAt });
     }
   }
 }

@@ -18,7 +18,7 @@ import { supabaseAdmin } from '@/lib/flows/admin-client';
 import {
   planBroadcastStart,
   deliverBroadcast,
-  finalizeBroadcastStatus,
+  settleBroadcastRun,
   BroadcastError,
 } from '@/lib/whatsapp/broadcast-core';
 import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit';
@@ -26,12 +26,13 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there). Enforced by
 // broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 export async function POST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const requestStartedAt = Date.now();
   try {
     // Starting a send needs the same 'agent' role as /send.
     const { supabase, accountId, userId } = await requireRole('agent');
@@ -49,10 +50,12 @@ export async function POST(
       'draft',
     ]);
     if (plan.planned.length > 0) {
-      after(() => deliverBroadcast(supabaseAdmin(), plan));
+      after(() => deliverBroadcast(supabaseAdmin(), plan, { requestStartedAt }));
     } else {
-      // Every recipient was orphaned — close it, or it polls 'sending' forever.
-      await finalizeBroadcastStatus(supabaseAdmin(), id, 0);
+      // Every planned recipient was orphaned — close it (or, when a batched
+      // plan left more pending, hand it to the cron), or it polls
+      // 'sending' forever.
+      await settleBroadcastRun(supabaseAdmin(), plan, 0);
     }
 
     return NextResponse.json({ sending: plan.planned.length });

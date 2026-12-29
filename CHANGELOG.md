@@ -28,7 +28,7 @@ and polish.
   `CONNECT_REDIRECT_ORIGINS` (for example Ekklesia) can send an admin to
   `/connect`; pressing *Allow* gives that app a send-only API key
   without anyone copying it. Needs
-  `supabase/migrations/079_api_connect_codes.sql`.
+  `supabase/migrations/081_api_connect_codes.sql`.
 - **API: schedule broadcasts and add people later.** `POST
   /api/v1/broadcasts` takes `scheduled_at`; `PATCH
   /api/v1/broadcasts/{id}` moves or cancels the time; `POST` and `PUT
@@ -36,7 +36,7 @@ and polish.
   broadcast that already went out sends to just the people added, so
   everything stays on one broadcast page. `GET /api/v1/templates` lists
   templates and their approval status. Needs
-  `supabase/migrations/078_api_broadcast_recipients.sql`.
+  `supabase/migrations/080_api_broadcast_recipients.sql`.
 - **Template links.** `/templates?new=1&name=…&body=…` opens the new
   template form already filled in, for the admin to check and submit.
 
@@ -98,14 +98,14 @@ and polish.
   to change the assumed country code (default `62`).
 - Contact CSV imports run on the server, so closing the window no
   longer stops one partway. Needs
-  `supabase/migrations/080_contact_imports.sql`.
+  `supabase/migrations/082_contact_imports.sql`.
 - A new broadcast shows in the list as *Preparing* as soon as it is
   sent or scheduled, while its people are found and saved. Needs
-  `supabase/migrations/081_broadcast_preparing.sql`.
+  `supabase/migrations/083_broadcast_preparing.sql`.
 - Saving a contact's custom fields and making a new pipeline each run as
   one step on the server, so a dropped connection can no longer erase a
   contact's values or leave a pipeline with no stages. Needs
-  `supabase/migrations/082_one_step_saves.sql`.
+  `supabase/migrations/084_one_step_saves.sql`.
 
 ### Fixed
 

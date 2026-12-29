@@ -33,11 +33,12 @@ import {
 
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required — see the note there).
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 type Ctx = { params: Promise<{ id: string }> };
 
 export async function POST(request: Request, { params }: Ctx) {
+  const requestStartedAt = Date.now();
   try {
     const ctx = await requireApiKey(request, 'broadcasts:send');
     const { id } = await params;
@@ -54,7 +55,7 @@ export async function POST(request: Request, { params }: Ctx) {
       recipients
     );
     const plan = result.plan;
-    if (plan) after(() => deliverBroadcast(ctx.supabase, plan));
+    if (plan) after(() => deliverBroadcast(ctx.supabase, plan, { requestStartedAt }));
     return ok(
       { broadcast_id: id, status: result.status, accepted: result.accepted, rejected: result.rejected },
       202

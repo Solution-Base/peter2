@@ -22,7 +22,7 @@ import { DEFAULT_COUNTRY_CODE } from '@/lib/whatsapp/phone-utils';
 
 // MUST equal ROUTE_MAX_DURATION_SECONDS in lib/whatsapp/broadcast-limits
 // (literal required). Enforced by broadcast-limits.test.ts.
-export const maxDuration = 43_200;
+export const maxDuration = 300;
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 

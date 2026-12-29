@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   createBroadcast: vi.fn(),
   deliverBroadcast: vi.fn(),
   after: vi.fn(),
+  saveBroadcastTemplateDraft: vi.fn(),
 }));
 
 vi.mock('next/server', async (importOriginal) => ({
@@ -19,6 +20,9 @@ vi.mock('@/lib/auth/account', () => ({
 vi.mock('@/lib/flows/admin-client', () => ({ supabaseAdmin: vi.fn(() => ({ name: 'admin' })) }));
 vi.mock('@/lib/broadcasts/audience-recipients', () => ({
   resolveAudienceRecipients: mocks.resolveAudienceRecipients,
+}));
+vi.mock('@/lib/broadcasts/template-draft', () => ({
+  saveBroadcastTemplateDraft: mocks.saveBroadcastTemplateDraft,
 }));
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn(() => ({ success: true })),
@@ -91,16 +95,38 @@ describe('POST /api/broadcasts', () => {
     expect(mocks.after).toHaveBeenCalledTimes(1);
   });
 
-  it('saves a draft without looking up its audience or sending', async () => {
+  it('saves a draft with its audience and sends nothing', async () => {
     mocks.createBroadcast.mockResolvedValue({
-      broadcastId: 'b-1', status: 'draft', scheduledAt: null, accepted: 0, rejected: 0, plan: null,
+      broadcastId: 'b-1', status: 'draft', scheduledAt: null, accepted: 1, rejected: 0, plan: null,
     });
     const res = await post({ ...BODY, draft: true });
 
     expect(res.status).toBe(200);
-    expect(mocks.resolveAudienceRecipients).not.toHaveBeenCalled();
-    expect(mocks.createBroadcast.mock.calls[0][3]).toMatchObject({ contacts: [], draft: true });
+    const params = mocks.createBroadcast.mock.calls[0][3];
+    expect(params).toMatchObject({ draft: true, template: null });
+    await expect(params.contacts()).resolves.toEqual(CONTACTS);
     expect(mocks.after).not.toHaveBeenCalled();
+  });
+
+  it("saves the wizard's template and a template written for it", async () => {
+    const draft = { name: 'natal', language: 'id', category: 'Utility', body_text: 'Halo' };
+    await post({ ...BODY, draft: true, template_id: 't-1', template_category: 'Utility', template_draft: draft });
+
+    expect(mocks.saveBroadcastTemplateDraft).toHaveBeenCalledWith(
+      context.supabase, 'account-1', 'user-1', 't-1', draft
+    );
+    expect(mocks.createBroadcast.mock.calls[0][3]).toMatchObject({
+      template: { id: 't-1', category: 'Utility' },
+    });
+  });
+
+  it('saves nothing when the written template is refused', async () => {
+    mocks.saveBroadcastTemplateDraft.mockRejectedValue(new Error('A template with this name and language already exists.'));
+    const res = await post({ ...BODY, draft: true, template_id: 't-1', template_draft: { name: 'natal' } });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'A template with this name and language already exists.' });
+    expect(mocks.createBroadcast).not.toHaveBeenCalled();
   });
 
   it("passes on a broadcast error's status and code", async () => {

@@ -31,6 +31,8 @@ export interface BroadcastPayload {
   headerMediaId?: string;
   /** ISO time to send at; nothing is sent now. */
   scheduledAt?: string;
+  /** Keep it as a draft with its recipients; nothing is sent. */
+  saveOnly?: boolean;
 }
 
 export type SendingStage = 'saving' | 'starting';
@@ -52,15 +54,15 @@ async function fetchRecipientLimit(): Promise<number> {
 }
 
 /**
- * Saves through POST /api/broadcasts, the same save the API uses. A
- * draft keeps no recipients and sends nothing.
+ * Saves the broadcast and its recipients as a draft through POST
+ * /api/broadcasts, the same save the API uses. Nothing is sent.
  */
 export async function saveBroadcast(
-  payload: BroadcastPayload,
-  draft: boolean
+  payload: BroadcastPayload
 ): Promise<{ id: string; total: number }> {
   // Chosen here so a lost reply still knows which broadcast it made.
   const id = crypto.randomUUID();
+  const { template } = payload;
   let res: Response;
   try {
     res = await fetch('/api/broadcasts', {
@@ -69,14 +71,20 @@ export async function saveBroadcast(
       body: JSON.stringify({
         id,
         name: payload.name,
-        template_name: payload.template.name,
-        template_language: payload.template.language ?? 'en_US',
+        template_id: template.id,
+        template_category: template.category,
+        // A template written in the wizard is saved with the broadcast.
+        template_draft:
+          template.status === 'DRAFT'
+            ? { ...template, language: template.language ?? 'en_US' }
+            : null,
+        template_name: template.name,
+        template_language: template.language ?? 'en_US',
         variables: payload.variables,
         audience: payload.audience,
         header_media_url: payload.headerMediaUrl?.trim() || null,
         header_media_id: payload.headerMediaId?.trim() || null,
-        scheduled_at: payload.scheduledAt ?? null,
-        draft,
+        draft: true,
       }),
     });
   } catch {
@@ -96,6 +104,30 @@ export async function saveBroadcast(
   return { id: data.id, total: data.total_recipients ?? 0 };
 }
 
+/**
+ * Hands a saved draft to Meta's template review: it starts (or is
+ * scheduled) once its template is approved.
+ */
+async function activateBroadcast(id: string, total: number, scheduledAt?: string) {
+  try {
+    const res = await fetch(`/api/broadcasts/${id}/template`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'activate', total, scheduledAt }),
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new Error(body?.error ?? 'Failed to start the saved broadcast.');
+    }
+  } catch (error) {
+    // Saved as a draft either way: open it to check or start it.
+    throw new BroadcastSavedError(
+      error instanceof Error ? error.message : 'Open the saved broadcast to check its status.',
+      id
+    );
+  }
+}
+
 export function useBroadcastSending() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -103,12 +135,15 @@ export function useBroadcastSending() {
 
   async function createAndSendBroadcast(payload: BroadcastPayload): Promise<string> {
     setIsProcessing(true);
-    setStage(payload.scheduledAt ? 'saving' : 'starting');
+    setStage('saving');
     setProgress(10);
     try {
-      const { id, total } = await saveBroadcast(payload, false);
-      // Advisory only: what one pass can't send is marked failed and has
-      // to be retried by hand, so say so up front.
+      const { id, total } = await saveBroadcast(payload);
+      if (payload.saveOnly) return id;
+      setStage('starting');
+      setProgress(60);
+      // Advisory only: what one run can't send is continued or retried,
+      // so say so up front.
       if (!payload.scheduledAt) {
         const limit = await fetchRecipientLimit();
         if (total > limit) {
@@ -117,6 +152,7 @@ export function useBroadcastSending() {
           );
         }
       }
+      await activateBroadcast(id, total, payload.scheduledAt);
       setProgress(100);
       return id;
     } finally {
