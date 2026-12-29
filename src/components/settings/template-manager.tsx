@@ -30,8 +30,10 @@ import {
 import type { MessageTemplate } from '@/types';
 import { type TemplatePayload } from '@/lib/whatsapp/template-validators';
 import { TemplateEditor, TemplateChips } from './template-editor';
+import { TemplatePreview } from './template-preview';
 import {
   templatePrefillFromQuery,
+  templatePreviewFromQuery,
   type TemplatePrefill,
 } from '@/lib/whatsapp/template-prefill';
 
@@ -48,6 +50,10 @@ export function TemplateManager() {
     template?: MessageTemplate;
     prefill?: TemplatePrefill;
     viewOnly?: boolean;
+  } | null>(null);
+  const [preview, setPreview] = useState<{
+    template: MessageTemplate;
+    ownWindow: boolean;
   } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -70,12 +76,24 @@ export function TemplateManager() {
   // filled in. Opened once, after the first load, and the query is
   // dropped so a reload does not open it again.
   const prefillHandled = useRef(false);
-  function openLinkedTemplate() {
-    if (prefillHandled.current || !canEdit) return;
+  function openLinkedTemplate(saved: MessageTemplate[]) {
+    if (prefillHandled.current) return;
+    const query = new URLSearchParams(window.location.search);
+    // Anyone in the account may look at a template, so this needs no admin.
+    const wanted = templatePreviewFromQuery(query);
+    if (wanted) {
+      prefillHandled.current = true;
+      const found = saved.find(
+        (template) =>
+          template.name === wanted.name && template.language === wanted.language
+      );
+      if (found) setPreview({ template: found, ownWindow: wanted.ownWindow });
+      else toast.error(t('previewMissing', { name: wanted.name }));
+      return;
+    }
+    if (!canEdit) return;
     prefillHandled.current = true;
-    const prefill = templatePrefillFromQuery(
-      new URLSearchParams(window.location.search)
-    );
+    const prefill = templatePrefillFromQuery(query);
     if (!prefill) return;
     window.history.replaceState(null, '', window.location.pathname);
     setEditor({ prefill });
@@ -92,7 +110,7 @@ export function TemplateManager() {
         .order('created_at', { ascending: false });
       if (error) throw error;
       setTemplates(data || []);
-      openLinkedTemplate();
+      openLinkedTemplate(data || []);
     } catch (err) {
       console.error('Failed to fetch templates:', err);
       toast.error(t('toastLoadFailed'));
@@ -391,6 +409,17 @@ export function TemplateManager() {
             );
           })}
         </div>
+      )}
+
+      {preview && (
+        <TemplatePreview
+          template={preview.template}
+          onClose={() => {
+            setPreview(null);
+            window.history.replaceState(null, '', window.location.pathname);
+            if (preview.ownWindow) window.close();
+          }}
+        />
       )}
 
       {editor && (

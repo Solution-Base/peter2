@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { templatePrefillFromQuery } from './template-prefill';
+import {
+  templatePrefillFromQuery,
+  templatePreviewFromQuery,
+} from './template-prefill';
 
 describe('templatePrefillFromQuery', () => {
   it('reads a filled-in template', () => {
@@ -31,9 +34,28 @@ describe('templatePrefillFromQuery', () => {
 
   it('falls back on an unknown language and category, and caps lengths', () => {
     const prefill = templatePrefillFromQuery(
-      new URLSearchParams({ new: '1', language: 'xx', category: 'Authentication', body: 'a'.repeat(2000) })
+      new URLSearchParams({
+        new: '1',
+        language: 'xx',
+        category: 'Authentication',
+        body: 'a'.repeat(2000),
+      })
     );
     expect(prefill).toMatchObject({ language: null, category: 'Marketing' });
     expect(prefill?.body_text).toHaveLength(1024);
+  });
+});
+
+describe('templatePreviewFromQuery', () => {
+  it('reads the template to show', () => {
+    expect(
+      templatePreviewFromQuery(
+        new URLSearchParams('preview=ekklesia_ticket&language=id&window=1')
+      )
+    ).toEqual({ name: 'ekklesia_ticket', language: 'id', ownWindow: true });
+  });
+
+  it('ignores other links', () => {
+    expect(templatePreviewFromQuery(new URLSearchParams('new=1'))).toBeNull();
   });
 });

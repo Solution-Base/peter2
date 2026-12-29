@@ -430,6 +430,11 @@ To help an admin create a template, link to
 It opens the new template form filled in (URL-encode each value); the
 admin checks it and submits it to Meta.
 
+To show an existing template as a message, link to
+`/templates?preview=<name>&language=<code>`. Anyone signed in to the
+account can open it. Add `&window=1` when you open it in a small window
+of its own, so that closing the preview closes the window.
+
 ### `POST /api/v1/broadcasts/{id}/retry`
 
 Re-send **only** the failed recipients of an existing broadcast, reusing

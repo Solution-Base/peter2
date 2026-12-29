@@ -1749,6 +1749,7 @@
       "show": "Show",
       "showTitle": "View template details",
       "showLabel": "Show template",
+      "previewMissing": "Template {name} isn’t in this account.",
       "dialogViewTitle": "Template details",
       "dialogViewDesc": "Read-only preview of this template.",
       "close": "Close",

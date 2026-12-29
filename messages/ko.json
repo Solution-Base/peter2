@@ -1749,6 +1749,7 @@
       "show": "보기",
       "showTitle": "템플릿 상세 보기",
       "showLabel": "템플릿 보기",
+      "previewMissing": "{name} 템플릿이 이 계정에 없습니다.",
       "dialogViewTitle": "템플릿 상세",
       "dialogViewDesc": "이 템플릿의 읽기 전용 미리보기입니다.",
       "close": "닫기",

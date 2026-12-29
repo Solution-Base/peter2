@@ -1749,6 +1749,7 @@
       "show": "Lihat",
       "showTitle": "Lihat detail template",
       "showLabel": "Lihat template",
+      "previewMissing": "Template {name} tidak ada di akun ini.",
       "dialogViewTitle": "Detail template",
       "dialogViewDesc": "Pratinjau template ini dalam mode hanya baca.",
       "close": "Tutup",
