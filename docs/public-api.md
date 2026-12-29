@@ -388,6 +388,21 @@ review when the broadcast is sent. `recipients` may be empty, so the
 person picks the audience in the wizard. At most 10,000 recipients and 10
 values each.
 
+### `GET /api/v1/broadcasts/handoffs/{id}`
+
+What became of a prepared broadcast. Scope: `broadcasts:send`.
+
+```jsonc
+// → 200 { "data": { "handoff_id": "…", "broadcast_id": "…", "name": "…",
+//                   "status": "scheduled", "scheduled_at": "…", "started_at": null } }
+```
+
+`broadcast_id` is the broadcast someone saved from it in the wizard (the
+newest, if more than one); it and the rest are `null` until then.
+`started_at` is when it first began sending, `null` before. It keeps
+answering after the hand-off expires. `404` once the hand-off expired
+without being saved.
+
 ### `GET /api/v1/templates`
 
 The account's message templates, so you can check that the one you

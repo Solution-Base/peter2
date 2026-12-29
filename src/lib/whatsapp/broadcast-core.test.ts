@@ -624,10 +624,12 @@ describe('createBroadcast from the dashboard', () => {
       draft: true,
       templateName: 'promo',
       template: { id: 'tpl-1', category: 'Utility' },
+      handoffId: 'h-1',
       contacts: [{ contactId: 'c-1', params: [] }],
     });
     const insert = writes.find((w) => w.table === 'broadcasts' && w.op === 'insert');
     expect(insert?.values).toMatchObject({
+      handoff_id: 'h-1',
       template_id: 'tpl-1',
       template_category: 'Utility',
       template_review: 'pending',

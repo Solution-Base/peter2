@@ -120,6 +120,8 @@ export interface CreateBroadcastParams {
    * saved as a draft, it is started through the template review route.
    */
   template?: { id: string; category: string } | null;
+  /** The hand-off (another app's prepared broadcast) it was saved from. */
+  handoffId?: string | null;
   /** Phones to find or create contacts for (the API). */
   recipients?: BroadcastRecipientInput[];
   /** Contacts already chosen, or found once it is saved (the dashboard wizard). */
@@ -562,6 +564,7 @@ export async function createBroadcast(
             template_review: 'pending',
           }
         : {}),
+      ...(params.handoffId ? { handoff_id: params.handoffId } : {}),
       ...(params.variables ? { template_variables: params.variables } : {}),
       ...(params.audienceFilter ? { audience_filter: params.audienceFilter } : {}),
       header_media_url: headerMediaUrl,

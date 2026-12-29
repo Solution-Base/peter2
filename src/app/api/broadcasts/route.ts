@@ -3,7 +3,7 @@
 // for its audience, then keep it as a draft, schedule it, or start it.
 // It goes through createBroadcast, the same save as POST /api/v1/broadcasts.
 //
-// Body: { id, name, template_id?, template_category?, template_draft?, template_name,
+// Body: { id, name, handoff_id?, template_id?, template_category?, template_draft?, template_name,
 //         template_language, variables, audience, header_media_url?,
 //         header_media_id?, scheduled_at?, draft? }
 // `id` is chosen by the wizard, so a lost reply still knows the broadcast.
@@ -35,6 +35,7 @@ import { checkRateLimit, rateLimitResponse, RATE_LIMITS } from '@/lib/rate-limit
 export const maxDuration = 300;
 
 const text = (value: unknown) => (typeof value === 'string' ? value : null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(request: Request) {
   try {
@@ -80,6 +81,7 @@ export async function POST(request: Request) {
       template: templateId
         ? { id: templateId, category: text(body.template_category) ?? '' }
         : null,
+      handoffId: UUID.test(text(body.handoff_id) ?? '') ? text(body.handoff_id) : null,
       // Found after the broadcast is saved, so it shows in the list at once.
       contacts: () => resolveAudienceRecipients(supabase, accountId, userId, audience, variables),
       variables,

@@ -33,6 +33,8 @@ export interface BroadcastPayload {
   scheduledAt?: string;
   /** Keep it as a draft with its recipients; nothing is sent. */
   saveOnly?: boolean;
+  /** The prepared broadcast (hand-off) the wizard opened with. */
+  handoffId?: string;
 }
 
 export type SendingStage = 'saving' | 'starting';
@@ -71,6 +73,7 @@ export async function saveBroadcast(
       body: JSON.stringify({
         id,
         name: payload.name,
+        handoff_id: payload.handoffId ?? null,
         template_id: template.id,
         template_category: template.category,
         // A template written in the wizard is saved with the broadcast.

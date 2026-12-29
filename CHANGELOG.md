@@ -45,6 +45,9 @@ and polish.
   used as it is; otherwise it opens as a new template for Meta's review.
   The personalize step can fill a value from the list's own columns.
   Needs `supabase/migrations/085_broadcast_handoffs.sql`.
+  `GET /api/v1/broadcasts/handoffs/{id}` says which broadcast was saved
+  from it and when it first began sending, also after the hand-off
+  expires. Needs `supabase/migrations/086_broadcast_handoff_link.sql`.
 - **Template links.** `/templates?new=1&name=…&body=…` opens the new
   template form already filled in, for the admin to check and submit.
 

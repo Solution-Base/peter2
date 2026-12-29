@@ -120,6 +120,14 @@ describe('POST /api/broadcasts', () => {
     });
   });
 
+  it('keeps the hand-off it was opened from, when the id is one', async () => {
+    const handoff = '5b6c1f1e-0d0e-4f7a-9c1b-2a3b4c5d6e7f';
+    await post({ ...BODY, draft: true, handoff_id: handoff });
+    await post({ ...BODY, draft: true, handoff_id: 'not-an-id' });
+    expect(mocks.createBroadcast.mock.calls[0][3]).toMatchObject({ handoffId: handoff });
+    expect(mocks.createBroadcast.mock.calls[1][3]).toMatchObject({ handoffId: null });
+  });
+
   it('saves nothing when the written template is refused', async () => {
     mocks.saveBroadcastTemplateDraft.mockRejectedValue(new Error('A template with this name and language already exists.'));
     const res = await post({ ...BODY, draft: true, template_id: 't-1', template_draft: { name: 'natal' } });

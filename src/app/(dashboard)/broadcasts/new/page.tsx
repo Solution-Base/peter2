@@ -95,6 +95,7 @@ export default function NewBroadcastPage() {
   // prepared: /broadcasts/new?handoff={id}. Read once; the query is
   // dropped so a reload starts empty.
   const handoffRead = useRef(false);
+  const [handoffId, setHandoffId] = useState<string | undefined>();
   useEffect(() => {
     if (handoffRead.current) return;
     handoffRead.current = true;
@@ -108,6 +109,7 @@ export default function NewBroadcastPage() {
         return data as PreparedBroadcast;
       })
       .then((prepared) => {
+        setHandoffId(id);
         setName(prepared.name);
         if (prepared.draft) setDraft(prepared.template);
         setTemplate(prepared.template);
@@ -197,6 +199,7 @@ export default function NewBroadcastPage() {
         headerMediaId: headerMedia.mediaId,
         scheduledAt,
         saveOnly,
+        handoffId,
       });
       await release();
       if (saveOnly) toast.success(t('toastDraftSaved'));
